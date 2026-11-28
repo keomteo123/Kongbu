@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>자동 자막 메이커 · Kongbu</title><link rel="stylesheet" href="../style.css?v=7"><script src="../icons.js?v=7"></script><script src="../share.js?v=7"></script>
+<style>
+  .stick{position:sticky;top:58px;z-index:4}
+  .stage{position:relative;background:#000;border-radius:12px;overflow:hidden;min-height:120px;display:flex;align-items:center;justify-content:center;margin-top:12px}
+  .stage video{width:100%;max-height:38vh;display:block}
+  .stage .ph{color:var(--sub);padding:34px 10px;text-align:center;font-size:14px}
+  #overlay{position:absolute;left:6%;right:6%;text-align:center;color:#fff;font-weight:700;white-space:pre-wrap;pointer-events:none;-webkit-text-stroke:0 #000;paint-order:stroke fill;line-height:1.25}
+  .inl{display:inline-flex;gap:6px;align-items:center;margin:0;color:var(--text);font-size:14px;flex:0 0 auto;min-width:0}
+  .inl select,.inl input{width:auto}.inl input[type=number]{width:70px}
+  .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+  .tabs button{padding:8px 14px;font-size:14px;background:#0f1218;border:1px solid var(--line)}
+  .tabs button.on{background:var(--accent);border-color:var(--accent)}
+  .pane{display:none}.pane.on{display:block}
+  .bar{height:8px;background:#0f1218;border-radius:99px;overflow:hidden;margin-top:10px}
+  .bar>i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .2s}
+  .cue{display:grid;grid-template-columns:26px 1fr;gap:8px;padding:10px 4px;border-top:1px solid var(--line);border-radius:10px}
+  .cue .no{color:var(--sub);text-align:right;padding-top:8px;font-size:13px}
+  .cue .meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px}
+  .cue .meta input{width:112px;text-align:center;font-variant-numeric:tabular-nums;padding:7px 6px;font-size:14px}
+  .cue .meta input.dur{width:66px}
+  .cue .meta .sm{padding:6px 10px;font-size:12px;border-radius:9px}
+  .cue textarea{min-height:48px;font-family:inherit;line-height:1.5}
+  .cue.active{background:rgba(91,140,255,.12)}
+  .x{color:#ff7b84}
+  .mute{color:var(--sub);font-size:12.5px}
+</style></head>
+<body>
+<header class="top"><div class="in"><a class="brand" href="../"><span data-icon="logo"></span>Kongbu</a><a class="home" href="../"><span data-icon="back"></span>모든 도구</a></div></header>
+<main>
+<div class="ttl"><span class="tile" style="--c:#60a5fa" data-icon="subtitle"></span><div><h1>자동 자막 메이커</h1><p class="desc">AI가 음성을 자막으로 바꿔요. 직접 입력도 되고 SRT로 저장할 수 있어요. 전부 내 브라우저에서 처리돼서 영상이 서버로 올라가지 않아요.</p></div></div>
+
+<div class="card stick" id="vidcard">
+  <h3 style="margin-bottom:10px">① 영상 불러오기</h3>
+  <input type="file" id="videoFile" accept="video/*,audio/*">
+  <label class="inl" style="margin-top:10px"><input type="checkbox" id="pin"> 영상을 화면 위에 고정</label>
+  <div class="stage" id="stage">
+    <div class="ph" id="ph">영상을 선택하면 여기에 표시돼요</div>
+    <video id="video" controls playsinline style="display:none"></video>
+    <div id="overlay"></div>
+  </div>
+</div>
+
+<div class="card">
+  <h3>② 자막 만들기</h3>
+  <div class="tabs" id="tabs">
+    <button data-p="ai" class="on">AI 자동 인식</button>
+    <button data-p="quick">간편 입력</button>
+    <button data-p="srt">SRT 붙여넣기</button>
+  </div>
+
+  <div class="pane on" id="pane-ai">
+    <div class="row">
+      <label class="inl">모델
+        <select id="aiModel">
+          <option value="Xenova/whisper-tiny">tiny (가장 빠름, 부정확)</option>
+          <option value="Xenova/whisper-base">base (빠름)</option>
+          <option value="Xenova/whisper-small" selected>small (권장, 한국어 무난)</option>
+        </select>
+      </label>
+      <label class="inl">언어
+        <select id="aiLang">
+          <option value="korean">한국어</option><option value="english">영어</option>
+          <option value="japanese">일본어</option><option value="chinese">중국어</option>
+          <option value="">자동 감지</option>
+        </select>
+      </label>
+      <button id="btnAi" class="primary"><span data-icon="wave"></span>자동 자막 생성</button>
+    </div>
+    <p class="mute">처음 한 번은 모델을 내려받아요(tiny ≈ 40MB, small ≈ 250MB). 이후엔 브라우저에 저장돼요. 결과가 나오면 아래 표에서 틀린 부분을 고치세요. 기존 자막은 교체돼요.</p>
+    <div class="bar" id="aiBarWrap" hidden><i id="aiBar"></i></div>
+    <div class="msg" id="status"></div>
+  </div>
+
+  <div class="pane" id="pane-quick">
+    <p class="mute">한 줄에 <b>지속시간(초) 대사</b> 형식으로 적으면 0초부터 차례대로 시간이 계산돼요. 대사 없이 숫자만 쓰면 그만큼 비워 둬요.</p>
+    <textarea id="quickBox" rows="6" style="min-height:120px" placeholder="2 무슨 표정이야?&#10;2 기분 안 좋은 표정이야?&#10;1.5&#10;3 아니야 아무것도"></textarea>
+    <div class="row" style="margin-top:10px"><button id="btnQuick" class="primary">표로 만들기</button></div>
+  </div>
+
+  <div class="pane" id="pane-srt">
+    <p class="mute">SRT 형식(번호 / 시간 --&gt; 시간 / 대사)을 붙여넣거나 .srt 파일을 불러올 수 있어요.</p>
+    <textarea id="srtBox" rows="9" placeholder="1&#10;00:00:00,000 --> 00:00:02,000&#10;무슨 표정이야?&#10;&#10;2&#10;00:00:02,000 --> 00:00:04,000&#10;기분 안 좋은 표정이야?"></textarea>
+    <div class="row" style="margin-top:10px">
+      <button id="btnSrtApply" class="primary">SRT → 표에 적용</button>
+      <button id="btnSrtFromTable">표 → SRT 갱신</button>
+    </div>
+    <input type="file" id="srtFile" accept=".srt,.vtt,text/plain" style="margin-top:10px">
+  </div>
+</div>
+
+<div class="card">
+  <h3>③ 자막 편집 <span class="mute" id="cnt"></span></h3>
+  <div class="row">
+    <button id="btnAdd"><span data-icon="plus"></span>줄 추가</button>
+    <button id="btnSort">시간순 정렬</button>
+    <button id="btnClear" class="x"><span data-icon="trash"></span>전체 지우기</button>
+  </div>
+  <p class="mute">시작·끝 옆의 ⏱ 버튼은 영상의 현재 재생 위치를 그 시간으로 넣어요.</p>
+  <div id="list"></div>
+</div>
+
+<div class="card">
+  <h3>④ 자막 스타일 · 내보내기</h3>
+  <div class="row">
+    <label class="inl">크기 <input type="number" id="sSize" value="5" min="2" max="15" step="0.5"> %</label>
+    <label class="inl">글자색 <input type="color" id="sColor" value="#ffffff" style="width:46px;height:34px;padding:2px"></label>
+    <label class="inl">위치
+      <select id="sPos"><option value="bottom">아래</option><option value="middle">가운데</option><option value="top">위</option></select>
+    </label>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <label class="inl"><input type="checkbox" id="sBox"> 배경 박스</label>
+    <label class="inl">외곽선 <input type="number" id="sStroke" value="3" min="0" max="12" style="width:60px"></label>
+  </div>
+  <div class="row" style="margin-top:14px">
+    <button id="btnSrt"><span data-icon="download"></span>SRT 파일 저장</button>
+    <button id="btnSrtShare"><span data-icon="share"></span><span>SRT 공유</span></button>
+    <button id="btnBurn" class="primary"><span data-icon="film"></span>자막 입힌 영상 만들기</button>
+  </div>
+  <p class="mute">영상 만들기는 영상 길이만큼 걸리고, 끝날 때까지 이 탭을 켜 둬야 해요(다른 탭으로 가면 멈춰요). 결과는 webm(사파리는 mp4)이고, mp4로 바꾸려면 <a href="media.html">오디오·영상 변환</a>을 쓰세요.</p>
+  <div class="bar" id="burnBarWrap" hidden><i id="burnBar"></i></div>
+  <div class="msg" id="burnMsg"></div>
+  <div id="burnOut"></div>
+</div>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+let cues = [];            // {start,end,text} (초 단위)
+let videoURL = null, videoFileObj = null;
+$('pin').checked = innerWidth >= 700;
+const applyPin = ()=>$('vidcard').classList.toggle('stick', $('pin').checked);
+$('pin').onchange = applyPin; applyPin();
+
+/* ---------- 시간 유틸 ---------- */
+function fmt(sec){
+  sec = Math.max(0, sec);
+  const ms = Math.round(sec*1000);
+  const h = Math.floor(ms/3600000), m = Math.floor(ms%3600000/60000), s = Math.floor(ms%60000/1000), r = ms%1000;
+  const p = (n,l=2)=>String(n).padStart(l,'0');
+  return `${p(h)}:${p(m)}:${p(s)},${p(r,3)}`;
+}
+function parseTime(str){
+  str = String(str).trim().replace(',', '.');
+  if(!str) return NaN;
+  const parts = str.split(':').map(Number);
+  if(parts.some(isNaN)) return NaN;
+  let t = 0; for(const p of parts) t = t*60 + p;
+  return t;
+}
+function toSrt(list){
+  return list.filter(c=>c.text.trim()).map((c,i)=>`${i+1}\n${fmt(c.start)} --> ${fmt(c.end)}\n${c.text.trim()}\n`).join('\n');
+}
+function parseSrt(txt){
+  const out = [];
+  txt = txt.replace(/\r/g,'').replace(/^﻿/,'').replace(/^WEBVTT.*\n/,'');
+  for(const block of txt.split(/\n\s*\n/)){
+    const lines = block.split('\n');
+    const k = lines.findIndex(l=>l.includes('-->'));
+    if(k<0) continue;
+    const [a,b] = lines[k].split('-->').map(s=>s.trim().split(/\s+/)[0]);
+    const s = parseTime(a), e = parseTime(b);
+    if(isNaN(s)||isNaN(e)) continue;
+    out.push({start:s,end:e,text:lines.slice(k+1).join('\n').trim()});
+  }
+  return out;
+}
+
+/* ---------- 영상 ---------- */
+const video = $('video');
+$('videoFile').addEventListener('change', e=>{
+  const f = e.target.files[0]; if(!f) return;
+  if(videoURL) URL.revokeObjectURL(videoURL);
+  videoFileObj = f; videoURL = URL.createObjectURL(f);
+  video.src = videoURL; video.style.display='block'; $('ph').style.display='none';
+});
+
+/* ---------- 미리보기 오버레이 ---------- */
+function styleVals(){
+  return {
+    size: parseFloat($('sSize').value)||5, color:$('sColor').value, pos:$('sPos').value,
+    box:$('sBox').checked, stroke:parseFloat($('sStroke').value)||0
+  };
+}
+function activeCue(t){ return cues.find(c=>c.text.trim() && t>=c.start && t<c.end); }
+let lastActive = -1;
+function tick(){
+  const st = styleVals(), ov = $('overlay');
+  const h = video.clientHeight || 300;
+  const fs = h*st.size/100;
+  ov.style.fontSize = fs+'px';
+  ov.style.color = st.color;
+  ov.style.webkitTextStroke = (st.stroke*fs/60)+'px #000';
+  ov.style.background = st.box ? 'rgba(0,0,0,.6)' : 'transparent';
+  ov.style.padding = st.box ? '.1em .4em' : '0';
+  ov.style.left = ov.style.right = '6%';
+  ov.style.top = ov.style.bottom = 'auto';
+  if(st.pos==='bottom'){ ov.style.bottom = '8%'; }
+  else if(st.pos==='top'){ ov.style.top = '8%'; }
+  else { ov.style.top = '50%'; ov.style.transform='translateY(-50%)'; }
+  if(st.pos!=='middle') ov.style.transform='none';
+  const c = video.style.display==='none' ? null : activeCue(video.currentTime);
+  ov.textContent = c ? c.text : '';
+  ov.style.display = c ? 'block' : 'none';
+  const idx = c ? cues.indexOf(c) : -1;
+  if(idx !== lastActive){
+    lastActive = idx;
+    document.querySelectorAll('.cue').forEach((el,i)=>el.classList.toggle('active', i===idx));
+  }
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+/* ---------- 자막 표 ---------- */
+function renderList(){
+  const box = $('list'); box.innerHTML = '';
+  cues.forEach((c,i)=>{
+    const row = document.createElement('div'); row.className='cue';
+    const no = document.createElement('div'); no.className='no'; no.textContent = i+1;
+    const body = document.createElement('div');
+    const meta = document.createElement('div'); meta.className='meta';
+
+    const inS = Object.assign(document.createElement('input'),{type:'text',value:fmt(c.start),title:'시작'});
+    const inE = Object.assign(document.createElement('input'),{type:'text',value:fmt(c.end),title:'끝'});
+    const inD = Object.assign(document.createElement('input'),{type:'number',className:'dur',value:(c.end-c.start).toFixed(2),step:'0.1',min:'0.1',title:'지속시간(초)'});
+    const sync = ()=>{ inS.value=fmt(c.start); inE.value=fmt(c.end); inD.value=(c.end-c.start).toFixed(2); };
+
+    inS.onchange = ()=>{ const v=parseTime(inS.value); if(!isNaN(v)){ const d=c.end-c.start; c.start=v; c.end=v+d; } sync(); };
+    inE.onchange = ()=>{ const v=parseTime(inE.value); if(!isNaN(v)) c.end=v; sync(); };
+    inD.onchange = ()=>{ const v=parseFloat(inD.value); if(v>0) c.end=c.start+v; sync(); };
+
+    const mk = (label,fn,cls='sm')=>{ const b=document.createElement('button'); b.className=cls; b.textContent=label; b.onclick=fn; return b; };
+    const bS = mk('⏱시작',()=>{ const d=c.end-c.start; c.start=video.currentTime; c.end=c.start+d; sync(); });
+    const bE = mk('⏱끝',()=>{ if(video.currentTime>c.start){ c.end=video.currentTime; sync(); } });
+    const bP = mk('▶',()=>{ video.currentTime=c.start; video.play(); });
+    const bX = mk('✕',()=>{ cues.splice(i,1); renderList(); },'sm x');
+
+    const lab = t=>Object.assign(document.createElement('span'),{className:'mute',textContent:t});
+    meta.append(inS, lab('→'), inE, inD, lab('초'), bS, bE, bP, bX);
+
+    const ta = document.createElement('textarea'); ta.value=c.text; ta.rows=2; ta.placeholder='대사 입력';
+    ta.oninput = ()=>{ c.text = ta.value; };
+
+    body.append(meta, ta); row.append(no, body); box.append(row);
+  });
+  $('cnt').textContent = cues.length ? `(${cues.length}줄)` : '';
+  if(!cues.length) box.innerHTML = '<div class="mute" style="padding:10px 0">아직 자막이 없어요. 위에서 만들거나 “줄 추가”를 누르세요.</div>';
+  lastActive = -2;
+}
+$('btnAdd').onclick = ()=>{
+  const s = cues.length ? cues[cues.length-1].end : 0;
+  cues.push({start:s,end:s+2,text:''}); renderList();
+  const t = $('list').querySelectorAll('textarea'); t[t.length-1].focus();
+};
+$('btnSort').onclick = ()=>{ cues.sort((a,b)=>a.start-b.start); renderList(); };
+$('btnClear').onclick = ()=>{ if(!cues.length || confirm('자막을 전부 지울까요?')){ cues=[]; renderList(); } };
+
+/* ---------- 탭 ---------- */
+$('tabs').addEventListener('click', e=>{
+  const b = e.target.closest('button'); if(!b) return;
+  document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on', x===b));
+  document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on', p.id==='pane-'+b.dataset.p));
+});
+
+/* ---------- 간편 입력 ---------- */
+$('btnQuick').onclick = ()=>{
+  let t = 0; const out = [];
+  for(const line of $('quickBox').value.split('\n')){
+    const m = line.trim().match(/^(\d+(?:\.\d+)?)\s*(.*)$/);
+    if(!m) continue;
+    const d = parseFloat(m[1]), text = m[2].trim();
+    if(text) out.push({start:t,end:t+d,text});
+    t += d;
+  }
+  if(!out.length){ alert('형식: “2 대사” 처럼 숫자(초)로 시작하는 줄이 필요해요.'); return; }
+  cues = out; renderList(); $('srtBox').value = toSrt(cues);
+};
+
+/* ---------- SRT ---------- */
+$('btnSrtApply').onclick = ()=>{
+  const p = parseSrt($('srtBox').value);
+  if(!p.length){ alert('SRT 형식을 읽지 못했어요.'); return; }
+  cues = p; renderList();
+};
+$('btnSrtFromTable').onclick = ()=>{ $('srtBox').value = toSrt(cues); };
+$('srtFile').onchange = async e=>{
+  const f = e.target.files[0]; if(!f) return;
+  $('srtBox').value = await f.text(); $('btnSrtApply').click();
+};
+function download(blob, name){
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href), 5000);
+}
+const baseName = fb => videoFileObj ? videoFileObj.name.replace(/\.[^.]+$/,'') : fb;
+const srtBlob = ()=>new Blob(['﻿'+toSrt(cues)],{type:'text/plain;charset=utf-8'});
+$('btnSrt').onclick = ()=>{
+  if(!cues.some(c=>c.text.trim())){ alert('내보낼 자막이 없어요.'); return; }
+  download(srtBlob(), baseName('subtitle')+'.srt');
+};
+KShare.bind($('btnSrtShare'), ()=>{
+  if(!cues.some(c=>c.text.trim())){ alert('내보낼 자막이 없어요.'); return null; }
+  return {blob:srtBlob(), name:baseName('subtitle')+'.srt'};
+});
+
+/* ---------- AI 자동 인식 (Whisper, 브라우저 실행) ---------- */
+let asr = null, asrKey = '', asrDev = '';
+async function decodeAudio(file){
+  const buf = await file.arrayBuffer();
+  const ctx = new (window.AudioContext||window.webkitAudioContext)({sampleRate:16000});
+  let ab;
+  try{ ab = await ctx.decodeAudioData(buf); }
+  catch(e){ ctx.close(); throw new Error('이 파일의 소리를 읽지 못했어요. mp4/webm/mp3/wav 같은 일반 형식으로 바꿔서 다시 시도해 주세요.'); }
+  let data;
+  if(ab.numberOfChannels > 1){
+    const a = ab.getChannelData(0), b = ab.getChannelData(1);
+    data = new Float32Array(a.length);
+    for(let i=0;i<a.length;i++) data[i] = (a[i]+b[i])/2;
+  } else data = ab.getChannelData(0);
+  ctx.close();
+  return data;
+}
+function setAiBar(p){ $('aiBarWrap').hidden=false; $('aiBar').style.width = Math.min(100,p)+'%'; }
+
+async function loadAsr(model, forceCpu){
+  const key = model + (forceCpu ? ':cpu' : '');
+  if(asr && asrKey===key) return asr;
+  $('status').textContent = '모델 라이브러리 불러오는 중…';
+  const { pipeline } = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3');
+  const files = {};
+  const cb = p=>{
+    if(p.status==='progress' && p.file){
+      files[p.file] = p.progress;
+      const v = Object.values(files); const avg = v.reduce((a,b)=>a+b,0)/v.length;
+      setAiBar(avg*0.5);
+      $('status').textContent = `모델 내려받는 중… ${avg.toFixed(0)}%`;
+    }
+  };
+  if(navigator.gpu && !forceCpu){
+    try{
+      asr = await pipeline('automatic-speech-recognition', model,
+        {device:'webgpu', dtype:{encoder_model:'fp32', decoder_model_merged:'q8'}, progress_callback:cb});
+      asrKey = key; asrDev = 'webgpu'; return asr;
+    }catch(err){ console.warn('WebGPU 실패, CPU(wasm)로 전환', err); }
+  }
+  asr = await pipeline('automatic-speech-recognition', model, {progress_callback:cb});
+  asrKey = key; asrDev = 'cpu'; return asr;
+}
+// 같은 문장이 바로 이어서 반복되면 하나로 합침 (Whisper가 조용한 구간에서 자주 반복해요)
+function dedupe(list){
+  const out = [];
+  for(const c of list){
+    const p = out[out.length-1];
+    if(p && p.text === c.text && c.start - p.end < 2){ p.end = Math.max(p.end, c.end); continue; }
+    out.push(c);
+  }
+  return out;
+}
+
+$('btnAi').onclick = async ()=>{
+  if(!videoFileObj){ alert('먼저 영상을 선택하세요.'); return; }
+  if(videoFileObj.size > 1.5*1024**3 && !confirm(`파일이 매우 커요(약 ${(videoFileObj.size/1024**3).toFixed(1)}GB). 브라우저가 멈출 수 있어요. 계속할까요?`)) return;
+  const btn = $('btnAi'); btn.disabled = true;
+  try{
+    $('status').className='msg'; $('status').textContent = '오디오 추출 중…'; setAiBar(2);
+    const audio = await decodeAudio(videoFileObj);
+    let rec = await loadAsr($('aiModel').value, false);
+    setAiBar(55);
+    $('status').textContent = '음성 인식 중… (영상이 길면 몇 분 걸릴 수 있어요)';
+    const lang = $('aiLang').value;
+    const opt = {task:'transcribe', return_timestamps:true, chunk_length_s:30, stride_length_s:5};
+    if(lang) opt.language = lang;
+    let res;
+    try{ res = await rec(audio, opt); }
+    catch(err){
+      if(asrDev !== 'webgpu') throw err;
+      console.warn('GPU 인식 실패, CPU로 재시도', err);
+      $('status').textContent = 'GPU로 인식하지 못해 CPU로 다시 시도해요… (더 느려요)';
+      rec = await loadAsr($('aiModel').value, true);
+      res = await rec(audio, opt);
+    }
+    const dur = video.duration || audio.length/16000;
+    const raw = [];
+    for(const ch of (res.chunks||[])){
+      const text = (ch.text||'').trim(); if(!text) continue;
+      const s = ch.timestamp[0] ?? 0;
+      const e = ch.timestamp[1] ?? Math.min(dur, s+3);
+      raw.push({start:s,end:Math.max(e,s+0.3),text});
+    }
+    if(!raw.length && res.text) raw.push({start:0,end:dur,text:res.text.trim()});
+    const out = dedupe(raw), merged = raw.length - out.length;
+    cues = out; renderList(); $('srtBox').value = toSrt(cues);
+    setAiBar(100);
+    $('status').className='msg ok';
+    $('status').textContent = `완료: ${out.length}줄 생성${merged?` (같은 문장 반복 ${merged}개는 합쳤어요)`:''}. 아래 표에서 틀린 부분을 고쳐 주세요.`;
+  }catch(err){
+    console.error(err);
+    $('status').className='msg';
+    $('status').textContent = '오류: ' + (err.message||err) + ' (인터넷 연결/브라우저 지원을 확인하거나 더 작은 모델을 써 보세요)';
+  }finally{ btn.disabled = false; }
+};
+
+/* ---------- 자막 입힌 영상 만들기 (canvas + MediaRecorder) ---------- */
+function wrapLines(ctx, text, maxW){
+  const lines = [];
+  for(const para of text.split('\n')){
+    let cur = '';
+    for(const w of para.split(/(\s+)/)){
+      const t = cur + w;
+      if(ctx.measureText(t).width > maxW && cur.trim()){
+        lines.push(cur.trim()); cur = w.trimStart();
+      } else cur = t;
+    }
+    // 공백 없는 긴 문장은 글자 단위로 쪼갬
+    let rest = cur.trim();
+    while(ctx.measureText(rest).width > maxW && rest.length > 1){
+      let n = rest.length; while(n>1 && ctx.measureText(rest.slice(0,n)).width > maxW) n--;
+      lines.push(rest.slice(0,n)); rest = rest.slice(n);
+    }
+    lines.push(rest);
+  }
+  return lines;
+}
+function drawSub(ctx, W, H, text, st){
+  const fs = H*st.size/100;
+  ctx.font = `700 ${fs}px Pretendard,"Malgun Gothic","Apple SD Gothic Neo",sans-serif`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineJoin = 'round';
+  const lines = wrapLines(ctx, text, W*0.88), lh = fs*1.25, total = lines.length*lh;
+  let y = st.pos==='bottom' ? H*0.92 - total : st.pos==='top' ? H*0.08 : (H-total)/2;
+  if(st.box){
+    const w = Math.max(...lines.map(l=>ctx.measureText(l).width)) + fs*0.8;
+    ctx.fillStyle = 'rgba(0,0,0,.6)';
+    ctx.fillRect(W/2-w/2, y-fs*0.1, w, total+fs*0.2);
+  }
+  for(const l of lines){
+    if(st.stroke>0){ ctx.lineWidth = st.stroke*fs/30; ctx.strokeStyle = '#000'; ctx.strokeText(l, W/2, y); }
+    ctx.fillStyle = st.color; ctx.fillText(l, W/2, y);
+    y += lh;
+  }
+}
+$('btnBurn').onclick = async ()=>{
+  if(!videoURL){ alert('먼저 영상을 선택하세요.'); return; }
+  if(!cues.some(c=>c.text.trim())){ alert('자막이 없어요.'); return; }
+  if(!window.MediaRecorder){ alert('이 브라우저는 영상 녹화를 지원하지 않아요. PC의 Chrome/Edge를 써 주세요.'); return; }
+  const btn = $('btnBurn'); btn.disabled = true; video.pause();
+  $('burnOut').innerHTML=''; $('burnBarWrap').hidden=false; $('burnBar').style.width='0';
+  $('burnMsg').className='msg'; $('burnMsg').textContent = '영상을 재생하며 자막을 합성하는 중… 이 탭을 켜 둔 채 기다려 주세요.';
+  try{
+    const v = document.createElement('video');
+    v.src = videoURL; v.playsInline = true; v.preload = 'auto';
+    await new Promise((res,rej)=>{ v.onloadedmetadata = res; v.onerror = rej; });
+    const W = v.videoWidth, H = v.videoHeight;
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const ctx = cv.getContext('2d');
+    const ac = new (window.AudioContext||window.webkitAudioContext)();
+    const src = ac.createMediaElementSource(v);
+    const dest = ac.createMediaStreamDestination(); src.connect(dest);
+    const stream = cv.captureStream(30);
+    dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));
+    const mime = ['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm','video/mp4'].find(m=>MediaRecorder.isTypeSupported(m)) || '';
+    const rec = new MediaRecorder(stream, mime ? {mimeType:mime, videoBitsPerSecond:8e6} : {videoBitsPerSecond:8e6});
+    const chunks = []; rec.ondataavailable = e=>{ if(e.data.size) chunks.push(e.data); };
+    const done = new Promise(res=>{ rec.onstop = res; });
+    const st = styleVals();
+    rec.start(1000); await ac.resume(); v.currentTime = 0; await v.play();
+    await new Promise(res=>{
+      const loop = ()=>{
+        ctx.drawImage(v,0,0,W,H);
+        const c = activeCue(v.currentTime); if(c) drawSub(ctx,W,H,c.text,st);
+        $('burnBar').style.width = (v.currentTime/(v.duration||1)*100)+'%';
+        if(v.ended || (v.paused && v.currentTime>=v.duration-0.05)){ res(); return; }
+        requestAnimationFrame(loop);
+      };
+      v.onended = res; loop();
+    });
+    await new Promise(r=>setTimeout(r,300));
+    rec.stop(); await done; ac.close();
+    const type = rec.mimeType || mime || 'video/webm', ext = type.includes('mp4') ? 'mp4' : 'webm';
+    const blob = new Blob(chunks,{type}), name = baseName('video')+'_subtitled.'+ext;
+    $('burnOut').innerHTML = `<div class="item" style="border:0"><span>${name.replace(/[<>&]/g,'')} · ${(blob.size/1048576).toFixed(1)}MB</span><a class="btn primary" href="${URL.createObjectURL(blob)}" download="${name.replace(/"/g,'')}"><span data-icon="download"></span>다운로드</a></div>`;
+    $('burnOut').querySelectorAll('[data-icon]').forEach(el=>{el.insertAdjacentHTML('afterbegin',I(el.getAttribute('data-icon')));el.removeAttribute('data-icon')});
+    KShare.addTo($('burnOut').querySelector('a.btn'), blob, name);
+    $('burnBar').style.width='100%';
+    $('burnMsg').className='msg ok'; $('burnMsg').textContent = '완료!';
+  }catch(err){
+    console.error(err);
+    $('burnMsg').className='msg'; $('burnMsg').textContent = '오류: ' + (err.message||err);
+  }finally{ btn.disabled = false; }
+};
+
+renderList();
+</script></body></html>
