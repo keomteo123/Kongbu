@@ -36,25 +36,56 @@ const args={
   gif:['-vf','fps=12,scale=480:-1:flags=lanczos','-an']
 };
 $('file').onchange=()=>$('go').disabled=!$('file').files.length;
+function wavBlob(b){
+  const ch=b.numberOfChannels,n=b.length,sr=b.sampleRate,d=new DataView(new ArrayBuffer(44+n*ch*2));
+  const w=(o,t)=>{for(let i=0;i<t.length;i++)d.setUint8(o+i,t.charCodeAt(i))};
+  w(0,'RIFF');d.setUint32(4,36+n*ch*2,true);w(8,'WAVEfmt ');d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,ch,true);d.setUint32(24,sr,true);d.setUint32(28,sr*ch*2,true);d.setUint16(32,ch*2,true);d.setUint16(34,16,true);w(36,'data');d.setUint32(40,n*ch*2,true);
+  const cs=[];for(let c=0;c<ch;c++)cs.push(b.getChannelData(c));
+  let o=44;for(let i=0;i<n;i++)for(let c=0;c<ch;c++){const v=Math.max(-1,Math.min(1,cs[c][i]));d.setInt16(o,v<0?v*32768:v*32767,true);o+=2}
+  return new Blob([d],{type:'audio/wav'});
+}
 async function getFF(){
   if(ff)return ff;
   if(typeof FFmpegWASM==='undefined'||typeof FFmpegUtil==='undefined')throw new Error('변환 엔진을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.');
   const {FFmpeg}=FFmpegWASM,{toBlobURL}=FFmpegUtil;
-  const f=new FFmpeg();
-  f.on('progress',({progress})=>{$('msg').textContent='변환 중... '+Math.min(100,Math.round(progress*100))+'%'});
-  const base='https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd';
-  await f.load({
-    coreURL:await toBlobURL(base+'/ffmpeg-core.js','text/javascript'),
-    wasmURL:await toBlobURL(base+'/ffmpeg-core.wasm','application/wasm'),
-    classWorkerURL:await toBlobURL('https://unpkg.com/@ffmpeg/ffmpeg@0.12.10/dist/umd/814.ffmpeg.js','text/javascript')
-  });
-  return ff=f;
+  const CDNS=['https://cdn.jsdelivr.net/npm','https://unpkg.com'];
+  const tries=[];
+  for(const cdn of CDNS)for(const kind of ['umd','esm'])tries.push([cdn,kind]);
+  let lastErr;
+  for(const [cdn,kind] of tries){
+    const g=new FFmpeg();
+    g.on('progress',({progress})=>{$('msg').textContent='변환 중... '+Math.min(100,Math.round(progress*100))+'%'});
+    try{
+      $('msg').textContent='변환 엔진 불러오는 중... ('+cdn.replace('https://','').split('/')[0]+', '+kind+')';
+      const base=cdn+'/@ffmpeg/core@0.12.6/dist/'+kind;
+      const timeout=new Promise((_,r)=>setTimeout(()=>r(new Error('엔진 로딩 시간 초과')),90000));
+      await Promise.race([g.load({
+        coreURL:await toBlobURL(base+'/ffmpeg-core.js','text/javascript'),
+        wasmURL:await toBlobURL(base+'/ffmpeg-core.wasm','application/wasm'),
+        classWorkerURL:await toBlobURL(cdn+'/@ffmpeg/ffmpeg@0.12.10/dist/umd/814.ffmpeg.js','text/javascript')
+      }),timeout]);
+      return ff=g;
+    }catch(e){lastErr=e;try{g.terminate()}catch(_){}}
+  }
+  throw new Error('변환 엔진 로딩 실패: '+(lastErr&&lastErr.message||lastErr)+' (WAV는 엔진 없이도 변환돼요)');
 }
 $('go').onclick=async()=>{
   const file=$('file').files[0];if(!file)return;
   $('go').disabled=true;$('out').hidden=true;$('msg').className='msg';$('msg').textContent='변환 엔진 불러오는 중...';
   try{
-    const f=await getFF(),fmt=$('fmt').value;
+    const fmt=$('fmt').value;
+    if(fmt==='wav'&&!$('ss').value&&!$('dur').value){
+      try{
+        const ac=new (window.AudioContext||window.webkitAudioContext)();
+        const buf=await ac.decodeAudioData(await file.arrayBuffer());ac.close();
+        const blob=wavBlob(buf),name=file.name.replace(/\.[^.]+$/,'')+'.wav',url=URL.createObjectURL(blob);
+        $('out').hidden=false;
+        $('out').innerHTML=`<div class="item" style="border:0"><span>${name} · ${(blob.size/1048576).toFixed(2)}MB</span><a class="btn primary" href="${url}" download="${name}">${I('download')} 다운로드</a></div>`;
+        $('msg').className='msg ok';$('msg').textContent='완료!';KShare.addTo($('out').querySelector('a.btn'),blob,name);
+        $('go').disabled=false;return;
+      }catch(_){}
+    }
+    const f=await getFF();
     const inName='in_'+file.name.replace(/[^\w.]/g,'_'),outName='out.'+fmt;
     await f.writeFile(inName,new Uint8Array(await file.arrayBuffer()));
     const cmd=[];
