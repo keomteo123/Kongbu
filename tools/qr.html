@@ -8,7 +8,9 @@
 <div class="ttl"><span class="tile" style="--c:#64748b" data-icon="qr"></span><div><h1>QR 코드 만들기</h1><p class="desc">링크나 텍스트를 QR 코드 이미지(PNG)로.</p></div></div>
 <div class="card">
   <label>내용 (링크, 글자 등)</label>
-  <textarea id="t" style="min-height:80px;font-family:inherit" placeholder="https://..."></textarea>
+  <textarea id="t" style="min-height:80px;font-family:inherit" placeholder="https://... 또는 전하고 싶은 글"></textarea>
+  <label style="display:flex;align-items:center;gap:8px;color:var(--text);margin-top:12px;cursor:pointer"><input type="checkbox" id="pg"> 글을 예쁜 페이지로 열리게 하기 (링크가 아닌 글일 때)</label>
+  <div id="pgbox" style="display:none"><label>제목 (선택)</label><input id="ti" placeholder="예: 초대합니다"></div>
   <div class="row">
     <div><label>QR 색</label><input type="color" id="fg" value="#000000"></div>
     <div><label>배경 색</label><input type="color" id="bg" value="#ffffff"></div>
@@ -34,7 +36,17 @@ function make(text,level){
   return null;
 }
 function draw(){
-  const text=$('t').value.trim();const c=$('c'),x=c.getContext('2d');
+  let text=$('t').value.trim();const c=$('c'),x=c.getContext('2d');
+  const isUrl=/^https?:\/\/\S+$/i.test(text);
+  $('pgbox').style.display=$('pg').checked&&!isUrl?'block':'none';
+  let pageMode=false;
+  if(text&&$('pg').checked&&!isUrl){
+    // 글을 주소(#뒤)에 담아서, 스캔하면 Kongbu 페이지로 열리게 함
+    const u=new TextEncoder().encode(JSON.stringify({t:$('ti').value.trim(),b:text}));
+    let bin='';u.forEach(v=>bin+=String.fromCharCode(v));
+    text=new URL('view.html',location.href).href+'#'+btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+    pageMode=true;
+  }
   if(!text){c.width=c.height=0;$('dl').disabled=true;$('msg').textContent='';return}
   if(typeof qrcode==='undefined'){$('msg').textContent='QR 라이브러리를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.';return}
   const r0=make(text,$('ec').value);
@@ -52,9 +64,10 @@ function draw(){
   if(a>=b)warn.push('QR 색이 배경보다 밝으면 인식이 안 되는 폰이 많아요. 어두운 색 QR + 밝은 배경을 추천해요.');
   else if(ratio<4)warn.push('QR 색과 배경 색이 비슷해서 인식이 잘 안 될 수 있어요.');
   if(r0.l!==$('ec').value)warn.push('내용이 길어서 정확도를 '+r0.l+' 등급으로 낮췄어요.');
+  if(pageMode&&!/^https?:/.test(text))warn.push('사이트에 올린 뒤(주소가 http로 시작할 때)에만 폰에서 열려요.');
   $('msg').textContent=warn.join(' ');
 }
-['t','fg','bg','sz','ec'].forEach(i=>$(i).addEventListener('input',draw));
+['t','ti','pg','fg','bg','sz','ec'].forEach(i=>$(i).addEventListener('input',draw));
 KShare.bind($('share'),()=>new Promise(r=>{if(!$('c').width)return r(null);$('c').toBlob(b=>r({blob:b,name:'qr.png'}),'image/png')}));
 $('dl').onclick=()=>{const a=document.createElement('a');a.href=$('c').toDataURL('image/png');a.download='qr.png';a.click()};
 </script></body></html>

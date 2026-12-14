@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>메시지 · Kongbu</title><link rel="stylesheet" href="../style.css?v=7"><script src="../icons.js?v=7"></script>
+<style>
+.paper{padding:28px 24px}
+.paper h1{font-size:26px;line-height:1.3;margin:0 0 16px;letter-spacing:-.02em}
+.paper .body{white-space:pre-wrap;font-size:17px;line-height:1.75;word-break:keep-all;overflow-wrap:anywhere}
+.paper hr{border:0;border-top:1px solid var(--line);margin:22px 0 14px}
+.foot{display:flex;justify-content:space-between;align-items:center;gap:10px;color:var(--sub);font-size:13px}
+.empty{text-align:center;color:var(--sub);padding:40px 0}
+</style></head>
+<body>
+<header class="top"><div class="in"><a class="brand" href="../"><span data-icon="logo"></span>Kongbu</a><a class="home" href="./qr.html">QR 만들기</a></div></header>
+<main>
+<div class="card paper" id="box"></div>
+</main>
+<script>
+const box=document.getElementById('box');
+function decode(s){
+  s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';
+  const bin=atob(s),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
+  return JSON.parse(new TextDecoder().decode(u));
+}
+function linkify(el,text){
+  // http(s) 주소만 링크로. textContent로만 넣어서 안전하게.
+  const re=/https?:\/\/[^\s<>"']+/g;let last=0,m;
+  while((m=re.exec(text))){
+    el.append(text.slice(last,m.index));
+    const a=document.createElement('a');a.href=m[0];a.textContent=m[0];a.target='_blank';a.rel='noopener noreferrer';el.append(a);
+    last=m.index+m[0].length;
+  }
+  el.append(text.slice(last));
+}
+try{
+  const d=decode(location.hash.slice(1));
+  if(typeof d.b!=='string')throw 0;
+  if(d.t){const h=document.createElement('h1');h.textContent=d.t;box.append(h);document.title=d.t+' · Kongbu'}
+  const b=document.createElement('div');b.className='body';linkify(b,d.b);box.append(b);
+  const hr=document.createElement('hr');box.append(hr);
+  const f=document.createElement('div');f.className='foot';
+  const sp=document.createElement('span');sp.textContent='Kongbu QR로 만든 메시지';
+  const bt=document.createElement('button');bt.textContent='글 복사';
+  bt.onclick=()=>navigator.clipboard.writeText((d.t?d.t+'\n\n':'')+d.b).then(()=>{bt.textContent='복사됨'});
+  f.append(sp,bt);box.append(f);
+}catch(e){
+  box.innerHTML='<div class="empty">내용을 불러오지 못했어요.<br>QR 코드를 다시 만들어 주세요.</div>';
+}
+</script></body></html>
