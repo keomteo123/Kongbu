@@ -12,7 +12,8 @@
   <div class="row">
     <div><label>QR 색</label><input type="color" id="fg" value="#000000"></div>
     <div><label>배경 색</label><input type="color" id="bg" value="#ffffff"></div>
-    <div><label>크기</label><select id="sz"><option value="6">작게</option><option value="10" selected>보통</option><option value="16">크게</option></select></div>
+    <div><label>크기</label><select id="sz"><option value="512">작게</option><option value="1024" selected>보통</option><option value="2048">크게</option></select></div>
+    <div><label>정확도</label><select id="ec"><option value="H" selected>최고 (H)</option><option value="Q">높음 (Q)</option><option value="M">보통 (M)</option></select></div>
   </div>
   <div class="center" style="margin-top:16px"><canvas id="c" class="preview"></canvas></div>
   <div class="row" style="justify-content:center;margin-top:12px"><button class="primary" id="dl" disabled><span data-icon="download"></span>PNG 다운로드</button>
@@ -22,19 +23,38 @@
 </main>
 <script>
 const $=id=>document.getElementById(id);
-function draw(){
-  const text=$('t').value;const c=$('c'),x=c.getContext('2d');
-  if(!text){c.width=c.height=0;$('dl').disabled=true;return}
-  if(typeof qrcode==='undefined'){$('msg').textContent='QR 라이브러리를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.';return}
-  try{
-    const q=qrcode(0,'M');q.addData(text);q.make();
-    const n=q.getModuleCount(),s=parseInt($('sz').value),m=4,size=(n+m*2)*s;
-    c.width=c.height=size;x.fillStyle=$('bg').value;x.fillRect(0,0,size,size);x.fillStyle=$('fg').value;
-    for(let r=0;r<n;r++)for(let k=0;k<n;k++)if(q.isDark(r,k))x.fillRect((k+m)*s,(r+m)*s,s,s);
-    $('dl').disabled=false;$('msg').textContent='';
-  }catch(e){$('msg').textContent='내용이 너무 길어요.'}
+// 한글/이모지가 깨지지 않도록 UTF-8 바이트로 인코딩
+if(typeof qrcode!=='undefined')qrcode.stringToBytes=t=>Array.from(new TextEncoder().encode(t));
+const lum=h=>{const v=[1,3,5].map(i=>parseInt(h.substr(i,2),16)/255).map(c=>c<=.03928?c/12.92:Math.pow((c+.055)/1.055,2.4));return .2126*v[0]+.7152*v[1]+.0722*v[2]};
+function make(text,level){
+  const order=['H','Q','M','L'].slice(['H','Q','M','L'].indexOf(level));
+  for(const l of order){
+    try{const q=qrcode(0,l);q.addData(text,'Byte');q.make();return{q,l}}catch(e){}
+  }
+  return null;
 }
-['t','fg','bg','sz'].forEach(i=>$(i).addEventListener('input',draw));
+function draw(){
+  const text=$('t').value.trim();const c=$('c'),x=c.getContext('2d');
+  if(!text){c.width=c.height=0;$('dl').disabled=true;$('msg').textContent='';return}
+  if(typeof qrcode==='undefined'){$('msg').textContent='QR 라이브러리를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.';return}
+  const r0=make(text,$('ec').value);
+  if(!r0){c.width=c.height=0;$('dl').disabled=true;$('msg').textContent='내용이 너무 길어요.';return}
+  const q=r0.q,n=q.getModuleCount(),m=4;
+  // 모듈 한 칸을 항상 정수 픽셀로 그려서 가장자리가 번지지 않게 함
+  const s=Math.max(4,Math.floor(parseInt($('sz').value)/(n+m*2))),size=(n+m*2)*s;
+  c.width=c.height=size;x.imageSmoothingEnabled=false;
+  x.fillStyle=$('bg').value;x.fillRect(0,0,size,size);x.fillStyle=$('fg').value;
+  for(let r=0;r<n;r++)for(let k=0;k<n;k++)if(q.isDark(r,k))x.fillRect((k+m)*s,(r+m)*s,s,s);
+  c.style.imageRendering='pixelated';
+  $('dl').disabled=false;
+  const warn=[];
+  const a=lum($('fg').value),b=lum($('bg').value),ratio=(Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+  if(a>=b)warn.push('QR 색이 배경보다 밝으면 인식이 안 되는 폰이 많아요. 어두운 색 QR + 밝은 배경을 추천해요.');
+  else if(ratio<4)warn.push('QR 색과 배경 색이 비슷해서 인식이 잘 안 될 수 있어요.');
+  if(r0.l!==$('ec').value)warn.push('내용이 길어서 정확도를 '+r0.l+' 등급으로 낮췄어요.');
+  $('msg').textContent=warn.join(' ');
+}
+['t','fg','bg','sz','ec'].forEach(i=>$(i).addEventListener('input',draw));
 KShare.bind($('share'),()=>new Promise(r=>{if(!$('c').width)return r(null);$('c').toBlob(b=>r({blob:b,name:'qr.png'}),'image/png')}));
 $('dl').onclick=()=>{const a=document.createElement('a');a.href=$('c').toDataURL('image/png');a.download='qr.png';a.click()};
 </script></body></html>
