@@ -4,10 +4,10 @@
 <body>
 <header class="top"><div class="in"><a class="brand" href="../"><span data-icon="logo"></span>Kongbu</a><a class="home" href="../"><span data-icon="back"></span>모든 도구</a></div></header>
 <main>
-<div class="ttl"><span class="tile" style="--c:#3b82f6" data-icon="image"></span><div><h1>이미지 변환 · 압축 · 리사이즈</h1><p class="desc">PNG / JPG / WebP로 변환하고 크기·용량을 줄여요. 여러 장 한 번에 가능. (HEIC는 브라우저에 따라 열리지 않을 수 있어요)</p></div></div>
+<div class="ttl"><span class="tile" style="--c:#3b82f6" data-icon="image"></span><div><h1>이미지 변환 · 압축 · 리사이즈</h1><p class="desc">PNG / JPG / WebP로 변환하고 크기·용량을 줄여요. RBXM은 인터넷 연결 시 변환 모듈을 불러와 포함된 이미지 데이터만 추출해요. 파일은 브라우저 안에서 처리합니다.</p></div></div>
 <div class="card">
-  <div class="drop" id="drop">여기에 이미지를 끌어놓거나 클릭해서 선택</div>
-  <input type="file" id="file" accept="image/*" multiple hidden>
+  <div class="drop" id="drop">여기에 이미지 또는 RBXM 파일을 끌어놓거나 클릭해서 선택</div>
+  <input type="file" id="file" accept="image/*,.rbxm" multiple hidden>
   <div class="row">
     <div><label>변환 형식</label><select id="fmt"><option value="image/jpeg">JPG</option><option value="image/png">PNG</option><option value="image/webp">WebP</option></select></div>
     <div><label>품질 (JPG/WebP) <span id="qv">85</span>%</label><input type="range" id="q" min="10" max="100" value="85"></div>
@@ -26,13 +26,49 @@ $('drop').ondragleave=()=>$('drop').classList.remove('over');
 $('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('over');set([...e.dataTransfer.files])};
 $('file').onchange=e=>set([...e.target.files]);
 $('q').oninput=()=>$('qv').textContent=$('q').value;
-function set(f){files=f.filter(x=>x.type.startsWith('image/'));$('drop').textContent=files.length?`${files.length}장 선택됨`:'이미지 파일이 아니에요';$('go').disabled=!files.length}
-const load=f=>new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=URL.createObjectURL(f)});
+function set(f){files=f.filter(x=>x.type.startsWith('image/')||/\.rbxm$/i.test(x.name));$('drop').textContent=files.length?`${files.length}개 파일 선택됨`:'이미지 또는 RBXM 파일을 선택해 주세요';$('go').disabled=!files.length}
+const load=f=>new Promise((res,rej)=>{const i=new Image(),url=URL.createObjectURL(f);i.onload=()=>{URL.revokeObjectURL(url);res(i)};i.onerror=()=>{URL.revokeObjectURL(url);rej(new Error('이미지를 열 수 없어요.'))};i.src=url});
+function imageType(bytes){
+  if(bytes.length>=8&&bytes[0]===137&&bytes[1]===80&&bytes[2]===78&&bytes[3]===71&&bytes[4]===13&&bytes[5]===10&&bytes[6]===26&&bytes[7]===10)return['image/png','png'];
+  if(bytes.length>=3&&bytes[0]===255&&bytes[1]===216&&bytes[2]===255)return['image/jpeg','jpg'];
+  if(bytes.length>=6&&['GIF87a','GIF89a'].includes(String.fromCharCode(...bytes.slice(0,6))))return['image/gif','gif'];
+  if(bytes.length>=2&&bytes[0]===66&&bytes[1]===77)return['image/bmp','bmp'];
+  if(bytes.length>=12&&String.fromCharCode(...bytes.slice(0,4))==='RIFF'&&String.fromCharCode(...bytes.slice(8,12))==='WEBP')return['image/webp','webp'];
+  return null;
+}
+async function extractRbxmImages(file){
+  const {RobloxFile}=await import('https://esm.sh/rbxm-parser@1.1.4?bundle');
+  const model=RobloxFile.ReadFromBuffer(new Uint8Array(await file.arrayBuffer()));
+  if(!model)throw new Error('RBXM 파일 형식을 읽지 못했어요.');
+  const found=[];
+  model.SharedStrings.forEach(shared=>{
+    const bytes=Uint8Array.from(shared.Value,character=>character.charCodeAt(0));
+    const type=imageType(bytes);
+    if(type)found.push(new File([bytes],`${file.name.replace(/\.rbxm$/i,'')}_이미지${found.length+1}.${type[1]}`,{type:type[0]}));
+  });
+  return found;
+}
 $('go').onclick=async()=>{
   const type=$('fmt').value,ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[type];
   const mw=parseInt($('w').value)||0,q=$('q').value/100;
   $('out').hidden=false;$('out').innerHTML='';$('msg').textContent='';
+  const inputs=[];
   for(const f of files){
+    if(!/\.rbxm$/i.test(f.name)){inputs.push(f);continue}
+    try{
+      const extracted=await extractRbxmImages(f);
+      if(!extracted.length){
+        const d=document.createElement('div');d.className='item';
+        d.textContent=f.name+' : 파일 안에 포함된 이미지가 없어요. 외부 Roblox 이미지 ID는 추출할 수 없습니다.';
+        $('out').appendChild(d);
+      }else inputs.push(...extracted);
+    }catch(e){
+      const d=document.createElement('div');d.className='item';
+      d.textContent=f.name+' : RBXM 파일을 읽지 못했어요. '+(e.message||'파일 형식을 확인해 주세요.');
+      $('out').appendChild(d);
+    }
+  }
+  for(const f of inputs){
     try{
       const img=await load(f);let w=img.naturalWidth,h=img.naturalHeight;
       if(mw&&w>mw){h=Math.round(h*mw/w);w=mw}
