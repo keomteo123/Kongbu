@@ -63,7 +63,8 @@ const stat=(l,v)=>`<div class="st"><b>${v}</b><span>${l}</span></div>`;
 const CUR={KRW:'원',USD:'미국 달러',JPY:'일본 엔',EUR:'유로',CNY:'중국 위안',GBP:'영국 파운드',AUD:'호주 달러',CAD:'캐나다 달러',HKD:'홍콩 달러',SGD:'싱가포르 달러',TWD:'대만 달러',THB:'태국 바트',VND:'베트남 동',PHP:'필리핀 페소',IDR:'인도네시아 루피아',MYR:'말레이시아 링깃',CHF:'스위스 프랑',NZD:'뉴질랜드 달러',INR:'인도 루피',AED:'UAE 디르함'};
 Object.keys(CUR).forEach(k=>{$('ff').add(new Option(k+' · '+CUR[k],k));$('ft').add(new Option(k+' · '+CUR[k],k))});
 $('ff').value='USD';$('ft').value='KRW';
-let rates=null,stamp='';
+let rates=null,stamp='',fxFail=false;
+const fxDigits=(v,t)=>{const a=Math.abs(v),d=['JPY','KRW','VND','IDR'].includes(t)?0:2;return a>0&&a<1?Math.min(10,Math.max(d,Math.ceil(-Math.log10(a))+2)):d};
 async function loadRates(){
   try{const c=JSON.parse(localStorage.getItem('kongbu.fx')||'null');if(c&&Date.now()-c.t<6*36e5){rates=c.r;stamp=c.u;return}}catch(e){}
   const r=await fetch('https://open.er-api.com/v6/latest/USD');const j=await r.json();
@@ -75,13 +76,15 @@ function fx(){
   const a=+$('fa').value,f=$('ff').value,t=$('ft').value,man=+$('fman').value;
   let rate=null;
   if(man>0)rate=man;else if(rates&&rates[f]&&rates[t])rate=rates[t]/rates[f];
+  if(rate==null)$('finfo').textContent=rates?'이 통화는 환율이 없어요. 아래에 직접 입력해 주세요.':fxFail?'환율을 불러오지 못했어요. 아래에 환율을 직접 입력해 주세요.':'환율 불러오는 중...';
   if(rate==null||$('fa').value===''){$('fres').textContent='-';return}
-  $('fres').textContent=nf(a*rate,t==='JPY'||t==='KRW'||t==='VND'||t==='IDR'?0:2)+' '+t;
-  $('finfo').textContent=`1 ${f} = ${nf(rate,rate<1?6:4)} ${t}`+(man>0?'  (직접 입력)':stamp?'  ·  기준: '+new Date(stamp).toLocaleString('ko-KR'):'');
+  $('fres').textContent=nf(a*rate,fxDigits(a*rate,t))+' '+t;
+  $('finfo').textContent=`1 ${f} = ${nf(rate,rate<.001?10:rate<1?6:4)} ${t}`+(man>0?'  (직접 입력)':stamp?'  ·  기준: '+new Date(stamp).toLocaleString('ko-KR'):'');
 }
+['ff','ft'].forEach(i=>$(i).addEventListener('input',()=>{$('fman').value=''})); // 통화를 바꾸면 전에 직접 넣은 환율은 안 맞으므로 비움
 ['fa','ff','ft','fman'].forEach(i=>$(i).addEventListener('input',fx));
-$('fswap').onclick=()=>{const a=$('ff').value;$('ff').value=$('ft').value;$('ft').value=a;fx()};
-loadRates().then(fx).catch(()=>{$('finfo').textContent='환율을 불러오지 못했어요. 아래에 환율을 직접 입력해 주세요.'});
+$('fswap').onclick=()=>{const a=$('ff').value;$('ff').value=$('ft').value;$('ft').value=a;const m=+$('fman').value;if(m>0)$('fman').value=+(1/m).toPrecision(10);fx()};
+loadRates().then(fx).catch(()=>{fxFail=true;fx()});
 
 /* 퍼센트 */
 function pct(){
@@ -102,7 +105,7 @@ function disc(){
 }
 ['dp','dr','dr2','dc'].forEach(i=>$(i).addEventListener('input',disc));
 function vat(){
-  const v=+$('vv').value,inc=$('vm').value==='in',sup=inc?v/1.1:v,tax=inc?v-sup:v*.1,tot=inc?v:v*1.1;
+  const v=+$('vv').value,inc=$('vm').value==='in',sup=inc?Math.round(v/1.1):v,tax=inc?v-sup:Math.round(v*.1),tot=sup+tax;
   $('vres').innerHTML=stat('공급가액',nf(sup,0)+'원')+stat('부가세',nf(tax,0)+'원')+stat('합계',nf(tot,0)+'원');
 }
 ['vv','vm'].forEach(i=>$(i).addEventListener('input',vat));

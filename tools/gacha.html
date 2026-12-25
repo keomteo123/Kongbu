@@ -58,9 +58,11 @@ function readCfg(){
 }
 // 이론값: 첫 획득까지 걸린 횟수의 확률분포
 function theory(c){
-  const pmf=[0];let surv=1,mean=0,n=0;const lim=c.hard>0?c.hard:300000;
+  const pmf=[0];let surv=1,mean=0,n=0;const lim=c.hard>0?c.hard:5000000;
   while(n<lim&&surv>1e-9){n++;const q=c.prob(n),pn=surv*q;pmf[n]=pn;mean+=n*pn;surv*=1-q}
+  if(surv>1e-9&&c.hard<=0){const q=c.prob(n+1);if(q>0)mean+=surv*(n+1/q)} // 아주 낮은 확률은 남은 꼬리를 공식으로 더함
   const pct=r=>{let s=0;for(let i=1;i<pmf.length;i++){s+=pmf[i];if(s>=r)return i}return pmf.length-1};
+
   return {pmf,mean,median:pct(.5),p90:pct(.9),p99:pct(.99)};
 }
 function hist(vals,lo){
@@ -80,19 +82,20 @@ $('go').onclick=()=>{
   const K=Math.max(1,Math.min(100000,Math.floor(+$('gpulls').value)||100));
   if(mode==='fixed'&&N*K>3e8){$('msg').textContent='시뮬레이션 횟수 × 뽑기 횟수가 너무 커요. (3억 이하로)';return}
   const seed=$('gseed').value.trim(),rnd=seed?mulberry32(hashSeed(seed)):Math.random;
+  const th=theory(c);
+  if(mode==='first'&&N*th.mean>3e8){$('msg').textContent='확률이 낮아서 계산이 너무 오래 걸려요. 시뮬레이션 횟수를 '+Math.max(1,Math.floor(3e8/th.mean)).toLocaleString('ko-KR')+'번 이하로 줄여 주세요.';return}
   $('go').disabled=true;$('msg').textContent='계산 중...';
   setTimeout(()=>{
     try{
       const res=new Int32Array(N);let pityHit=0;
       if(mode==='first'){
-        for(let i=0;i<N;i++){let n=0;for(;;){n++;if(rnd()<c.prob(n))break;if(n>5e6)throw new Error('너무 오래 걸려요. 확률을 확인해 주세요.')}res[i]=n;if(c.hard>0&&n===c.hard)pityHit++}
+        for(let i=0;i<N;i++){let n=0;for(;;){n++;if(rnd()<c.prob(n))break;if(n>1e9)throw new Error('너무 오래 걸려요. 확률을 확인해 주세요.')}res[i]=n;if(c.hard>0&&n===c.hard)pityHit++}
       }else{
         for(let i=0;i<N;i++){let since=0,hits=0;for(let j=0;j<K;j++){since++;if(rnd()<c.prob(since)){hits++;since=0}}res[i]=hits}
       }
       const sorted=Float64Array.from(res).sort(),avg=sorted.reduce((a,b)=>a+b,0)/N,med=pctile(sorted,.5);
       let stats,h,tt='';
       if(mode==='first'){
-        const th=theory(c);
         stats=stat('평균 뽑기 횟수',f1(avg))+stat('중앙값',med)+stat('90% 안에 획득',pctile(sorted,.9)+'회')+stat('99% 안에 획득',pctile(sorted,.99)+'회')+stat('가장 빨리 / 가장 늦게',sorted[0]+' / '+sorted[N-1])
           +(c.hard>0?stat('천장까지 간 비율',(pityHit/N*100).toFixed(1)+'%'):'');
         if(cost>0)stats+=stat('평균 비용',f1(avg*cost))+stat('90% 안에 획득하는 비용',(pctile(sorted,.9)*cost).toLocaleString('ko-KR'));
@@ -104,7 +107,7 @@ $('go').onclick=()=>{
         stats=stat('평균 획득 개수',(+avg.toFixed(2)))+stat('중앙값',med)+stat('최소 / 최대',sorted[0]+' / '+sorted[N-1])+stat('한 개도 못 얻을 확률',(zero/N*100).toFixed(1)+'%')+stat('1개 이상 얻을 확률',((N-zero)/N*100).toFixed(1)+'%');
         if(cost>0)stats+=stat(K+'회 총 비용',(K*cost).toLocaleString('ko-KR'));
         h=hist(sorted,0);
-        const th=theory(c),L=th.pmf.length-1;
+        const L=th.pmf.length-1;
         if(K*L<=6e7){ // 갱신 방정식으로 정확한 기대 획득 개수 계산
           const u=new Float64Array(K+1);u[0]=1;let ex=0;
           for(let j=1;j<=K;j++){let q=0;const m=Math.min(j,L);for(let i=1;i<=m;i++)q+=th.pmf[i]*u[j-i];u[j]=q;ex+=q}

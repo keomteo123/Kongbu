@@ -33,7 +33,7 @@
 <script type="module">
 const $=id=>document.getElementById(id);
 let cutBlob=null,cutImg=null,srcName='image';
-$('file').onchange=()=>{const f=$('file').files[0];$('go').disabled=!f;if(f){srcName=f.name.replace(/\.[^.]+$/,'');$('orig').src=URL.createObjectURL(f)}};
+$('file').onchange=()=>{const f=$('file').files[0];$('go').disabled=!f;cutImg=cutBlob=null;$('out').hidden=true;$('msg').textContent='';if(f){srcName=f.name.replace(/\.[^.]+$/,'');$('orig').src=URL.createObjectURL(f)}};
 function paint(){
   if(!cutImg)return;
   const c=$('res'),x=c.getContext('2d');c.width=cutImg.naturalWidth;c.height=cutImg.naturalHeight;
@@ -44,7 +44,7 @@ function paint(){
 $('bgmode').onchange=paint;$('bgcolor').oninput=()=>{$('bgmode').value='custom';paint()};
 $('go').onclick=async()=>{
   const f=$('file').files[0];if(!f)return;
-  $('go').disabled=true;$('msg').className='msg';$('msg').textContent='AI 모델 불러오는 중... (처음엔 오래 걸려요)';
+  $('go').disabled=$('file').disabled=true;$('msg').className='msg';$('msg').textContent='AI 모델 불러오는 중... (처음엔 오래 걸려요)';
   $('bar').hidden=false;$('barin').style.width='2%';
   try{
     const {removeBackground}=await import('https://cdn.jsdelivr.net/npm/@imgly/background-removal@1.5.5/+esm');
@@ -55,13 +55,12 @@ $('go').onclick=async()=>{
         $('msg').textContent=(key.startsWith('fetch')?'모델 내려받는 중 ':'처리 중 ')+p+'%';
       }
     });
-    cutImg=new Image();
-    cutImg.onload=()=>{paint();$('out').hidden=false;$('msg').className='msg ok';$('msg').textContent='완료!'};
-    cutImg.src=URL.createObjectURL(cutBlob);
+    const im=new Image();im.src=URL.createObjectURL(cutBlob);await im.decode();
+    cutImg=im;paint();$('out').hidden=false;$('msg').className='msg ok';$('msg').textContent='완료!';
   }catch(e){
     $('msg').textContent='실패했어요: '+(e&&e.message?e.message:e)+' (인터넷 연결을 확인하거나 더 작은 사진으로 다시 시도해 보세요)';
   }
-  $('bar').hidden=true;$('go').disabled=false;
+  $('bar').hidden=true;$('go').disabled=$('file').disabled=false;
 };
 KShare.bind($('share'),()=>new Promise(r=>$('res').toBlob(b=>r({blob:b,name:srcName+'_배경제거.png'}),'image/png')));
 $('dl').onclick=()=>{

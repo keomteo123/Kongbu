@@ -21,11 +21,24 @@
 const $=id=>document.getElementById(id);
 const recBtn=$('rec'),pauseBtn=$('pause'),timeEl=$('time'),statusEl=$('status'),msg=$('msg'),list=$('list');
 const canvas=$('meter'),c2=canvas.getContext('2d');
-let rec,stream,chunks=[],t0=0,acc=0,timer,actx,analyser,raf,count=0;
+let rec,stream,chunks=[],t0=0,acc=0,timer,actx,analyser,raf,count=0,active=false,starting=false,running=false;
 const pickMime=()=>['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg;codecs=opus'].find(m=>window.MediaRecorder&&MediaRecorder.isTypeSupported(m))||'';
 const fmt=s=>{s=Math.floor(s);return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
-const elapsed=()=>acc+(rec&&rec.state==='recording'?(Date.now()-t0)/1000:0);
+const elapsed=()=>acc+(running?(Date.now()-t0)/1000:0);
+// 크롬이 만든 녹화 파일에는 길이 정보가 없어서(Infinity) 끝으로 한 번 이동시켜 길이를 알아내요
+function fixDuration(el,done){
+  const ok=()=>Number.isFinite(el.duration)&&el.duration>0;
+  if(ok()){done(true);return}
+  let fin=false;const end=r=>{if(fin)return;fin=true;clearTimeout(to);el.removeEventListener('durationchange',chk);el.currentTime=0;done(r)};
+  const chk=()=>{if(ok())end(true)},to=setTimeout(()=>end(ok()),8000);
+  el.addEventListener('durationchange',chk);el.currentTime=1e7;
+}
 async function start(){
+  if(starting)return;starting=true;recBtn.disabled=true; // 권한 창이 뜬 동안 두 번 눌러도 한 번만
+  try{await begin()}catch(e){msg.textContent='녹음을 시작하지 못했어요: '+(e.message||e);if(stream)stream.getTracks().forEach(t=>t.stop())}
+  starting=false;recBtn.disabled=false;
+}
+async function begin(){
   msg.textContent='';
   try{stream=await navigator.mediaDevices.getUserMedia({audio:true})}
   catch(e){msg.textContent='마이크 권한이 필요해요. (https 또는 localhost에서 열어주세요)';return}
@@ -33,19 +46,21 @@ async function start(){
   rec=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);
   chunks=[];acc=0;
   rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
-  rec.onstop=finish;rec.start(1000);t0=Date.now();
+  rec.onstop=()=>{if(active)stop();finish()};
+  stream.getTracks()[0].onended=()=>{if(active)stop()}; // 마이크가 뽑히면 거기까지 저장
+  rec.start(1000);t0=Date.now();active=running=true;
   timer=setInterval(()=>timeEl.textContent=fmt(elapsed()),200);
   meter();
   recBtn.innerHTML=I('stop')+'정지';pauseBtn.disabled=false;statusEl.innerHTML='<span class="dot"></span>녹음 중';
 }
 function stop(){
-  acc=elapsed();rec.stop();stream.getTracks().forEach(t=>t.stop());
+  acc=elapsed();active=running=false;if(rec.state!=='inactive')rec.stop();stream.getTracks().forEach(t=>t.stop());
   clearInterval(timer);cancelAnimationFrame(raf);actx&&actx.close();
   recBtn.innerHTML=I('rec')+'녹음 시작';pauseBtn.disabled=true;pauseBtn.textContent='일시정지';statusEl.textContent='대기 중';
 }
 function togglePause(){
-  if(rec.state==='recording'){acc=elapsed();rec.pause();pauseBtn.textContent='계속';statusEl.textContent='일시정지됨'}
-  else if(rec.state==='paused'){rec.resume();t0=Date.now();pauseBtn.textContent='일시정지';statusEl.innerHTML='<span class="dot"></span>녹음 중'}
+  if(rec.state==='recording'){acc=elapsed();running=false;rec.pause();pauseBtn.textContent='계속';statusEl.textContent='일시정지됨'}
+  else if(rec.state==='paused'){rec.resume();t0=Date.now();running=true;pauseBtn.textContent='일시정지';statusEl.innerHTML='<span class="dot"></span>녹음 중'}
 }
 function finish(){
   const type=rec.mimeType||'audio/webm';
@@ -55,7 +70,7 @@ function finish(){
   const name=`녹음_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.${ext}`;
   const div=document.createElement('div');div.className='card';
   div.innerHTML=`<div class="item" style="border:0"><span>#${++count} · ${fmt(acc)} · ${(blob.size/1024).toFixed(0)}KB</span><a class="btn primary" href="${url}" download="${name}">${I('download')} 다운로드</a></div><audio controls src="${url}"></audio>`;
-  list.prepend(div);KShare.addTo(div.querySelector('a.btn'),blob,name);timeEl.textContent='00:00';
+  list.prepend(div);const au=div.querySelector('audio');au.addEventListener('loadedmetadata',()=>fixDuration(au,()=>{}),{once:true});KShare.addTo(div.querySelector('a.btn'),blob,name);timeEl.textContent='00:00';
 }
 function meter(){
   actx=new(window.AudioContext||window.webkitAudioContext)();
@@ -65,6 +80,6 @@ function meter(){
     c2.clearRect(0,0,canvas.width,canvas.height);const w=canvas.width/data.length;c2.fillStyle='#e5484d';
     data.forEach((v,i)=>{const h=v/255*canvas.height;c2.fillRect(i*w,canvas.height-h,w-1,h)})})();
 }
-recBtn.onclick=()=>rec&&rec.state!=='inactive'?stop():start();
+recBtn.onclick=()=>active?stop():start();
 pauseBtn.onclick=togglePause;
 </script></body></html>

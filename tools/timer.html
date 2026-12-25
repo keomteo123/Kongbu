@@ -25,27 +25,35 @@
 </main>
 <script>
 const $=id=>document.getElementById(id);
-let total=25*60,left=total,end=0,iv=null,done=0,isFocus=true;
+let ac=null,total=25*60,left=total,end=0,iv=null,done=0,isFocus=true;
 const fmt=s=>String(Math.floor(s/60)).padStart(2,'0')+':'+String(Math.ceil(s%60)%60).padStart(2,'0');
 function show(){$('disp').textContent=fmt(Math.max(0,Math.ceil(left)));document.title=(iv?fmt(Math.max(0,Math.ceil(left)))+' · ':'')+'타이머 · Kongbu'}
-function setMin(m,focus){clearInterval(iv);iv=null;total=left=m*60;isFocus=focus;$('start').textContent='시작';show()}
+// 다른 탭을 보고 있으면 브라우저가 setInterval을 1분 간격까지 늦춰서, 늦춰지지 않는 Worker로 시간을 재요
+function startTick(){
+  try{const u=URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),250)'],{type:'text/javascript'})),w=new Worker(u);w.onmessage=tick;return{stop(){w.terminate();URL.revokeObjectURL(u)}}}
+  catch(e){const id=setInterval(tick,250);return{stop(){clearInterval(id)}}}
+}
+function stopTick(){if(iv)iv.stop();iv=null}
+function setMin(m,focus){stopTick();total=left=m*60;isFocus=focus;$('start').textContent='시작';show()}
 document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>setMin(+b.dataset.m,b.dataset.m==='25'));
 $('set').onclick=()=>{const v=parseFloat($('custom').value);if(v>0)setMin(v,false)};
 $('reset').onclick=()=>setMin(total/60,isFocus);
 function beep(){
-  try{const a=new AudioContext();[0,0.25,0.5].forEach(t=>{const o=a.createOscillator(),g=a.createGain();o.connect(g);g.connect(a.destination);o.frequency.value=880;g.gain.setValueAtTime(.2,a.currentTime+t);g.gain.exponentialRampToValueAtTime(.001,a.currentTime+t+.2);o.start(a.currentTime+t);o.stop(a.currentTime+t+.2)})}catch(e){}
-  if('Notification' in window&&Notification.permission==='granted')new Notification('타이머 종료!');
+  try{const a=ac||new(window.AudioContext||window.webkitAudioContext)();[0,0.25,0.5].forEach(t=>{const o=a.createOscillator(),g=a.createGain();o.connect(g);g.connect(a.destination);o.frequency.value=880;g.gain.setValueAtTime(.2,a.currentTime+t);g.gain.exponentialRampToValueAtTime(.001,a.currentTime+t+.2);o.start(a.currentTime+t);o.stop(a.currentTime+t+.2)})}catch(e){}
+  try{if('Notification' in window&&Notification.permission==='granted')new Notification('타이머 종료!')}catch(e){} // 안드로이드 크롬은 여기서 오류를 내요
 }
 function tick(){
+  if(!iv)return;
   left=(end-Date.now())/1000;
-  if(left<=0){clearInterval(iv);iv=null;left=0;show();beep();$('start').textContent='시작';if(isFocus){done++;$('done').textContent=done}return}
+  if(left<=0){stopTick();left=0;show();$('start').textContent='시작';if(isFocus){done++;$('done').textContent=done}beep();return}
   show();
 }
 $('start').onclick=()=>{
-  if(iv){clearInterval(iv);iv=null;$('start').textContent='계속';show();return}
+  if(iv){left=Math.max(0,(end-Date.now())/1000);stopTick();$('start').textContent='계속';show();return}
   if(left<=0)left=total;
+  try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();if(ac.state!=='running')ac.resume()}catch(e){} // 버튼을 누른 순간에 소리를 켜 둬야 끝났을 때 울려요
   if('Notification' in window&&Notification.permission==='default')Notification.requestPermission();
-  end=Date.now()+left*1000;iv=setInterval(tick,250);$('start').textContent='일시정지';
+  end=Date.now()+left*1000;iv=startTick();$('start').textContent='일시정지';
 };
 show();
 </script></body></html>

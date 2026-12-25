@@ -18,9 +18,22 @@
 </main>
 <script>
 const $=id=>document.getElementById(id);
-let rec,streams=[],chunks=[],t0,timer,count=0;
+let rec,streams=[],chunks=[],t0,timer,count=0,active=false,starting=false;
 const fmt=s=>{s=Math.floor(s);return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
+// 크롬이 만든 녹화 파일에는 길이 정보가 없어서(Infinity) 끝으로 한 번 이동시켜 길이를 알아내요
+function fixDuration(el,done){
+  const ok=()=>Number.isFinite(el.duration)&&el.duration>0;
+  if(ok()){done(true);return}
+  let fin=false;const end=r=>{if(fin)return;fin=true;clearTimeout(to);el.removeEventListener('durationchange',chk);el.currentTime=0;done(r)};
+  const chk=()=>{if(ok())end(true)},to=setTimeout(()=>end(ok()),8000);
+  el.addEventListener('durationchange',chk);el.currentTime=1e7;
+}
 async function start(){
+  if(starting)return;starting=true;$('go').disabled=true;
+  try{await begin()}catch(e){$('msg').textContent='녹화를 시작하지 못했어요: '+(e.message||e);streams.forEach(s=>s.getTracks().forEach(t=>t.stop()))}
+  starting=false;$('go').disabled=false;
+}
+async function begin(){
   $('msg').textContent='';
   if(!navigator.mediaDevices||!navigator.mediaDevices.getDisplayMedia){$('msg').textContent='이 브라우저는 화면 녹화를 지원하지 않아요. (PC 크롬/엣지/파이어폭스 권장)';return}
   let screen;
@@ -38,13 +51,15 @@ async function start(){
   const mime=['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm','video/mp4'].find(m=>MediaRecorder.isTypeSupported(m))||'';
   rec=new MediaRecorder(new MediaStream(tracks),mime?{mimeType:mime}:undefined);
   chunks=[];rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
-  rec.onstop=()=>{ctx.close();finish()};
-  screen.getVideoTracks()[0].onended=()=>{if(rec.state!=='inactive')stop()};
-  rec.start(1000);t0=Date.now();
+  rec.onstop=()=>{if(active)stop();ctx.close();finish()};
+  screen.getVideoTracks()[0].onended=()=>{if(active)stop()};
+  if(screen.getVideoTracks()[0].readyState==='ended'){ctx.close();streams.forEach(s=>s.getTracks().forEach(t=>t.stop()));$('msg').textContent='화면 공유가 취소됐어요.';return}
+  if(ctx.state!=='running')ctx.resume();
+  rec.start(1000);t0=Date.now();active=true;
   timer=setInterval(()=>$('time').textContent=fmt((Date.now()-t0)/1000),250);
   $('go').innerHTML=I('stop')+'정지';
 }
-function stop(){rec.stop();streams.forEach(s=>s.getTracks().forEach(t=>t.stop()));clearInterval(timer);$('go').innerHTML=I('rec')+'화면 녹화 시작'}
+function stop(){active=false;if(rec.state!=='inactive')rec.stop();streams.forEach(s=>s.getTracks().forEach(t=>t.stop()));clearInterval(timer);$('go').innerHTML=I('rec')+'화면 녹화 시작'}
 function finish(){
   const type=rec.mimeType||'video/webm',blob=new Blob(chunks,{type}),url=URL.createObjectURL(blob);
   const ext=type.includes('mp4')?'mp4':'webm',d=new Date(),p=n=>String(n).padStart(2,'0');
@@ -68,13 +83,13 @@ function finish(){
   const trimButton=div.querySelector('.trim-button'),trimMessage=div.querySelector('.trim-message');
   const trimOutput=div.querySelector('.trim-output');
   const showTimes=()=>{startLabel.textContent=fmt(Number(startInput.value));endLabel.textContent=fmt(Number(endInput.value))};
-  video.addEventListener('loadedmetadata',()=>{
+  video.addEventListener('loadedmetadata',()=>fixDuration(video,()=>{
     const duration=video.duration;
     if(!Number.isFinite(duration)||duration<=0){trimMessage.textContent='영상 길이를 확인할 수 없어 자르기를 사용할 수 없어요.';return}
     startInput.max=endInput.max=String(duration);
     endInput.value=String(duration);
     startInput.disabled=endInput.disabled=false;trimButton.disabled=false;showTimes();
-  },{once:true});
+  }),{once:true});
   startInput.addEventListener('input',()=>{
     if(Number(startInput.value)>=Number(endInput.value))endInput.value=startInput.value;
     showTimes();
@@ -92,7 +107,7 @@ function finish(){
     trimButton.disabled=true;trimMessage.textContent='선택한 구간을 실시간으로 저장하는 중...';
     trimOutput.replaceChildren();
     const controls=video.controls;
-    let outputStream,exporter,watch;
+    let outputStream,exporter,watch,failed='';
     try{
       video.pause();video.controls=false;
       if(Math.abs(video.currentTime-start)>0.05){
@@ -112,6 +127,7 @@ function finish(){
       exporter.onstop=()=>{
         clearInterval(watch);outputStream.getTracks().forEach(track=>track.stop());
         video.pause();video.controls=controls;trimButton.disabled=false;
+        if(failed){trimMessage.textContent=failed;return}
         const result=new Blob(parts,{type:exporter.mimeType||'video/webm'});
         if(!result.size){trimMessage.textContent='편집본이 비어 있어요. 다시 시도해 주세요.';return}
         const resultUrl=URL.createObjectURL(result);
@@ -125,7 +141,7 @@ function finish(){
       await video.play();
       watch=setInterval(()=>{if(video.currentTime>=end||video.ended){clearInterval(watch);if(exporter.state!=='inactive')exporter.stop()}},50);
     }catch(e){
-      clearInterval(watch);
+      clearInterval(watch);failed=e.message||'편집본을 만들지 못했어요.';
       if(exporter&&exporter.state!=='inactive')exporter.stop();
       else{
         if(outputStream)outputStream.getTracks().forEach(track=>track.stop());
@@ -136,5 +152,5 @@ function finish(){
   });
   $('list').prepend(div);KShare.addTo(div.querySelector('a.btn'),blob,name);$('time').textContent='00:00';
 }
-$('go').onclick=()=>rec&&rec.state!=='inactive'?stop():start();
+$('go').onclick=()=>active?stop():start();
 </script></body></html>

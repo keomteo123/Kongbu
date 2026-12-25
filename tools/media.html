@@ -31,10 +31,11 @@ const args={
   wav:['-vn','-c:a','pcm_s16le'],
   m4a:['-vn','-c:a','aac','-b:a','192k'],
   ogg:['-vn','-c:a','libvorbis','-q:a','5'],
-  mp4:['-c:v','libx264','-preset','veryfast','-crf','28','-c:a','aac','-pix_fmt','yuv420p'],
+  mp4:['-vf','scale=trunc(iw/2)*2:trunc(ih/2)*2','-c:v','libx264','-preset','veryfast','-crf','28','-c:a','aac','-pix_fmt','yuv420p'],
   webm:['-c:v','libvpx','-b:v','1M','-c:a','libvorbis'],
   gif:['-vf','fps=12,scale=480:-1:flags=lanczos','-an']
 };
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 $('file').onchange=()=>$('go').disabled=!$('file').files.length;
 function wavBlob(b){
   const ch=b.numberOfChannels,n=b.length,sr=b.sampleRate,d=new DataView(new ArrayBuffer(44+n*ch*2));
@@ -50,7 +51,7 @@ async function getFF(){
   const {FFmpeg}=FFmpegWASM,{toBlobURL}=FFmpegUtil;
   const CDNS=['https://cdn.jsdelivr.net/npm','https://unpkg.com'];
   const tries=[];
-  for(const cdn of CDNS)for(const kind of ['umd','esm'])tries.push([cdn,kind]);
+  for(const cdn of CDNS)for(const kind of ['esm','umd'])tries.push([cdn,kind]);
   let lastErr;
   for(const [cdn,kind] of tries){
     const g=new FFmpeg();
@@ -71,7 +72,7 @@ async function getFF(){
 }
 $('go').onclick=async()=>{
   const file=$('file').files[0];if(!file)return;
-  $('go').disabled=true;$('out').hidden=true;$('msg').className='msg';$('msg').textContent='변환 엔진 불러오는 중...';
+  $('go').disabled=$('file').disabled=true;$('out').hidden=true;$('msg').className='msg';$('msg').textContent='변환 엔진 불러오는 중...';
   try{
     const fmt=$('fmt').value;
     if(fmt==='wav'&&!$('ss').value&&!$('dur').value){
@@ -80,9 +81,9 @@ $('go').onclick=async()=>{
         const buf=await ac.decodeAudioData(await file.arrayBuffer());ac.close();
         const blob=wavBlob(buf),name=file.name.replace(/\.[^.]+$/,'')+'.wav',url=URL.createObjectURL(blob);
         $('out').hidden=false;
-        $('out').innerHTML=`<div class="item" style="border:0"><span>${name} · ${(blob.size/1048576).toFixed(2)}MB</span><a class="btn primary" href="${url}" download="${name}">${I('download')} 다운로드</a></div>`;
+        $('out').innerHTML=`<div class="item" style="border:0"><span>${esc(name)} · ${(blob.size/1048576).toFixed(2)}MB</span><a class="btn primary" href="${url}" download="${esc(name)}">${I('download')} 다운로드</a></div>`;
         $('msg').className='msg ok';$('msg').textContent='완료!';KShare.addTo($('out').querySelector('a.btn'),blob,name);
-        $('go').disabled=false;return;
+        $('go').disabled=$('file').disabled=false;return;
       }catch(_){}
     }
     const f=await getFF();
@@ -100,10 +101,13 @@ $('go').onclick=async()=>{
     const blob=new Blob([data.buffer],{type:mime}),url=URL.createObjectURL(blob);
     const name=file.name.replace(/\.[^.]+$/,'')+'.'+fmt;
     $('out').hidden=false;
-    $('out').innerHTML=`<div class="item" style="border:0"><span>${name} · ${(blob.size/1048576).toFixed(2)}MB</span><a class="btn primary" href="${url}" download="${name}">${I('download')} 다운로드</a></div>`;
+    $('out').innerHTML=`<div class="item" style="border:0"><span>${esc(name)} · ${(blob.size/1048576).toFixed(2)}MB</span><a class="btn primary" href="${url}" download="${esc(name)}">${I('download')} 다운로드</a></div>`;
     $('msg').className='msg ok';$('msg').textContent='완료!';KShare.addTo($('out').querySelector('a.btn'),blob,name);
     await f.deleteFile(inName);await f.deleteFile(outName);
-  }catch(e){$('msg').textContent=e.message||String(e)}
-  $('go').disabled=false;
+  }catch(e){
+    $('msg').textContent=e.message||String(e);
+    if(ff){try{ff.terminate()}catch(_){}ff=null} // 한 번 실패한 엔진은 메모리가 꼬여 있어서 다음엔 새로 시작
+  }
+  $('go').disabled=$('file').disabled=false;
 };
 </script></body></html>

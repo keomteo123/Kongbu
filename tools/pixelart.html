@@ -91,15 +91,17 @@ function cell(e){const r=cv.getBoundingClientRect();return[Math.max(0,Math.min(N
 function apply(x,y){
   if(tool==='pen')put(x,y,color);else if(tool==='erase')put(x,y,[0,0,0,0]);
 }
+let pid=null; // 두 손가락이 닿아도 먼저 그리던 손가락만 따라감
 cv.addEventListener('pointerdown',e=>{
+  if(drawing)return;
   e.preventDefault();cv.setPointerCapture(e.pointerId);const [x,y]=cell(e);
   if(tool==='pick'){const i=idx(x,y);if(data[i+3]){setColor([data[i],data[i+1],data[i+2],255]);setTool('pen')}return}
   snap();
   if(tool==='fill'){flood(x,y,color);paint();persist();return}
-  drawing=true;last=[x,y];apply(x,y);paint();
+  drawing=true;pid=e.pointerId;last=[x,y];apply(x,y);paint();
 });
-cv.addEventListener('pointermove',e=>{if(!drawing)return;const p=cell(e);line(last,p,apply);last=p;paint()});
-['pointerup','pointercancel'].forEach(t=>cv.addEventListener(t,()=>{if(drawing){drawing=false;persist()}}));
+cv.addEventListener('pointermove',e=>{if(!drawing||e.pointerId!==pid)return;const p=cell(e);line(last,p,apply);last=p;paint()});
+['pointerup','pointercancel'].forEach(t=>cv.addEventListener(t,e=>{if(drawing&&e.pointerId===pid){drawing=false;persist()}}));
 function setTool(t){tool=t;[...$('tools').children].forEach(b=>b.classList.toggle('on',b.dataset.t===t))}
 $('tools').onclick=e=>{const b=e.target.closest('button');if(b)setTool(b.dataset.t)};
 function setColor(c){color=c;$('cur').style.background=c2h(c);$('col').value=c2h(c);[...$('pal').children].forEach(i=>i.classList.toggle('on',i.dataset.h===c2h(c)))}

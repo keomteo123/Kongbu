@@ -39,8 +39,12 @@ $('t').oninput=()=>{
   $('c4').textContent=s?s.split('\n').length:0;
   $('c5').textContent=new TextEncoder().encode(s).length;
 };
+// 자바스크립트가 정확히 못 담는 큰 정수(긴 ID 등)는 잠깐 글자로 바꿨다가 되돌려서, 끝자리가 0으로 뭉개지지 않게 함
+const TAG='kongbu-big:';
+const guard=s=>s.replace(/"(?:\\.|[^"\\])*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g,m=>/^-?[1-9]\d*$/.test(m)&&!Number.isSafeInteger(+m)?'"'+TAG+m+'"':m);
+const unguard=s=>s.replace(new RegExp('"'+TAG+'(-?\\d+)"','g'),'$1');
 function run(ind){
-  try{$('j').value=JSON.stringify(JSON.parse($('j').value),null,ind);$('msg').className='msg ok';$('msg').textContent='올바른 JSON이에요.'}
+  try{const src=$('j').value;JSON.parse(src);$('j').value=unguard(JSON.stringify(JSON.parse(guard(src)),null,ind));$('msg').className='msg ok';$('msg').textContent='올바른 JSON이에요.'}
   catch(e){$('msg').className='msg';$('msg').textContent='JSON 오류: '+e.message}
 }
 $('pretty').onclick=()=>run(2);$('mini').onclick=()=>run(0);

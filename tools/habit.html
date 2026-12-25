@@ -35,7 +35,8 @@ const persist=()=>{try{localStorage.setItem(KEY,JSON.stringify(hs))}catch(e){}};
 const pad=n=>String(n).padStart(2,'0'),iso=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const WD=['월','화','수','목','금','토','일'];
-const now=new Date(),todayD=new Date(now.getFullYear(),now.getMonth(),now.getDate()),todayS=iso(todayD);
+const day0=()=>{const n=new Date();return new Date(n.getFullYear(),n.getMonth(),n.getDate())};
+let todayD=day0(),todayS=iso(todayD);
 const mondayOf=d=>{const x=new Date(d.getFullYear(),d.getMonth(),d.getDate());x.setDate(x.getDate()-((x.getDay()+6)%7));return x};
 let wk=mondayOf(todayD);
 function streak(h){let d=new Date(todayD),n=0;if(!h.days[iso(d)])d.setDate(d.getDate()-1);while(h.days[iso(d)]){n++;d.setDate(d.getDate()-1)}return n}
@@ -58,5 +59,10 @@ $('list').onclick=e=>{
   else if(x){const h=hs.find(k=>k.id===x.dataset.del);if(h&&confirm(`"${h.name}" 습관을 삭제할까요?`)){hs=hs.filter(k=>k!==h);persist();render()}}
 };
 $('pv').onclick=()=>{wk.setDate(wk.getDate()-7);render()};$('nx').onclick=()=>{wk.setDate(wk.getDate()+7);render()};
+// 켜 둔 채 자정이 지나면 오늘 날짜 갱신
+function newDay(){const d=day0();if(iso(d)===todayS)return;const cur=iso(wk)===iso(mondayOf(todayD));todayD=d;todayS=iso(d);if(cur)wk=mondayOf(d);render()}
+setInterval(newDay,30000);document.addEventListener('visibilitychange',newDay);
+// 다른 탭에서 바꾼 내용을 바로 반영 (안 하면 이 탭이 저장할 때 다른 탭의 내용을 덮어써서 지워져요)
+window.addEventListener('storage',e=>{if(e.key!==KEY)return;try{const v=JSON.parse(e.newValue||'[]');if(Array.isArray(v)){hs=v;render()}}catch(_){}});
 render();
 </script></body></html>

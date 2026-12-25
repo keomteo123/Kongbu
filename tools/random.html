@@ -38,7 +38,8 @@
 <script>
 const $=id=>document.getElementById(id);
 // 균등한 난수 (crypto)
-function rnd(n){const a=new Uint32Array(1),lim=Math.floor(4294967296/n)*n;do{crypto.getRandomValues(a)}while(a[0]>=lim);return a[0]%n}
+function rnd(n){const M=9007199254740992,a=new Uint32Array(2),lim=M-M%n;let v;do{crypto.getRandomValues(a);v=(a[0]&0x1fffff)*4294967296+a[1]}while(v>=lim);return v%n}
+const esc=s=>s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 function shuffle(a){a=[...a];for(let i=a.length-1;i>0;i--){const j=rnd(i+1);[a[i],a[j]]=[a[j],a[i]]}return a}
 const items=()=>$('list').value.split('\n').map(s=>s.trim()).filter(Boolean);
 $('pick').onclick=()=>{
@@ -47,13 +48,15 @@ $('pick').onclick=()=>{
   $('res').textContent=shuffle(a).slice(0,n).join(', ');
 };
 $('team').onclick=()=>{
-  const a=items(),k=Math.max(2,+$('teams').value||2);if(a.length<2){$('res').textContent='2명 이상 입력해 주세요';return}
+  const a=items(),k=Math.min(a.length,Math.max(2,Math.floor(+$('teams').value)||2));if(a.length<2){$('res').textContent='2명 이상 입력해 주세요';return}
   const t=Array.from({length:k},()=>[]);shuffle(a).forEach((v,i)=>t[i%k].push(v));
-  $('res').innerHTML=t.map((m,i)=>`<div style="font-size:16px;margin:6px 0"><b>${i+1}팀</b> ${m.map(s=>s.replace(/[<>&]/g,'')).join(', ')}</div>`).join('');
+  $('res').innerHTML=t.map((m,i)=>`<div style="font-size:16px;margin:6px 0"><b>${i+1}팀</b> ${m.map(esc).join(', ')}</div>`).join('');
 };
 $('num').onclick=()=>{
   let a=parseInt($('min').value),b=parseInt($('max').value);if(isNaN(a)||isNaN(b)){return}
-  if(a>b)[a,b]=[b,a];$('numres').textContent=a+rnd(b-a+1);
+  if(a>b)[a,b]=[b,a];
+  if(!Number.isSafeInteger(a)||!Number.isSafeInteger(b)||!Number.isSafeInteger(b-a+1)){$('numres').textContent='범위가 너무 커요';return}
+  $('numres').textContent=a+rnd(b-a+1);
 };
 $('coin').onclick=()=>$('misc').textContent=rnd(2)?'앞면':'뒷면';
 $('dice').onclick=()=>$('misc').textContent=(rnd(6)+1);

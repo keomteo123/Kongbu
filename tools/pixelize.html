@@ -85,6 +85,6 @@ $('sw').onclick=async e=>{const i=e.target.closest('i');if(!i)return;try{await n
 KShare.bind($('share'),()=>new Promise(r=>{const s=+$('scale').value,src=$('out'),t=document.createElement('canvas');t.width=src.width*s;t.height=src.height*s;const x=t.getContext('2d');x.imageSmoothingEnabled=false;x.drawImage(src,0,0,t.width,t.height);t.toBlob(b=>r({blob:b,name:`pixelized-${src.width}x${src.height}.png`}),'image/png')}));
 $('dl').onclick=()=>{
   const s=+$('scale').value,src=$('out'),t=document.createElement('canvas');t.width=src.width*s;t.height=src.height*s;const x=t.getContext('2d');x.imageSmoothingEnabled=false;x.drawImage(src,0,0,t.width,t.height);
-  t.toBlob(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`pixelized-${src.width}x${src.height}.png`;a.click()},'image/png');
+  t.toBlob(b=>{if(!b){$('msg').textContent='이미지가 너무 커요. 저장 배율을 낮춰 주세요.';return}const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`pixelized-${src.width}x${src.height}.png`;a.click()},'image/png');
 };
 </script></body></html>

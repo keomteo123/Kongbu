@@ -6,7 +6,7 @@
   .stage{position:relative;background:#000;border-radius:12px;overflow:hidden;min-height:120px;display:flex;align-items:center;justify-content:center;margin-top:12px}
   .stage video{width:100%;max-height:38vh;display:block}
   .stage .ph{color:var(--sub);padding:34px 10px;text-align:center;font-size:14px}
-  #overlay{position:absolute;left:6%;right:6%;text-align:center;color:#fff;font-weight:700;white-space:pre-wrap;pointer-events:none;-webkit-text-stroke:0 #000;paint-order:stroke fill;line-height:1.25}
+  #overlay{position:absolute;left:50%;width:max-content;text-align:center;color:#fff;font-weight:700;white-space:pre-wrap;pointer-events:none;-webkit-text-stroke:0 #000;paint-order:stroke fill;line-height:1.25}
   .inl{display:inline-flex;gap:6px;align-items:center;margin:0;color:var(--text);font-size:14px;flex:0 0 auto;min-width:0}
   .inl select,.inl input{width:auto}.inl input[type=number]{width:70px}
   .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
@@ -63,7 +63,6 @@
         <select id="aiLang">
           <option value="korean">한국어</option><option value="english">영어</option>
           <option value="japanese">일본어</option><option value="chinese">중국어</option>
-          <option value="">자동 감지</option>
         </select>
       </label>
       <button id="btnAi" class="primary"><span data-icon="wave"></span>자동 자막 생성</button>
@@ -119,7 +118,7 @@
     <button id="btnSrtShare"><span data-icon="share"></span><span>SRT 공유</span></button>
     <button id="btnBurn" class="primary"><span data-icon="film"></span>자막 입힌 영상 만들기</button>
   </div>
-  <p class="mute">영상 만들기는 영상 길이만큼 걸리고, 끝날 때까지 이 탭을 켜 둬야 해요(다른 탭으로 가면 멈춰요). 결과는 webm(사파리는 mp4)이고, mp4로 바꾸려면 <a href="media.html">오디오·영상 변환</a>을 쓰세요.</p>
+  <p class="mute">영상 만들기는 영상 길이만큼 걸리고, 끝날 때까지 이 탭을 켜 둬야 해요(다른 탭으로 가면 멈춰요). 브라우저에 따라 mp4나 webm으로 저장돼요. webm을 mp4로 바꾸려면 <a href="media.html">오디오·영상 변환</a>을 쓰세요.</p>
   <div class="bar" id="burnBarWrap" hidden><i id="burnBar"></i></div>
   <div class="msg" id="burnMsg"></div>
   <div id="burnOut"></div>
@@ -190,17 +189,19 @@ function tick(){
   const st = styleVals(), ov = $('overlay');
   const h = video.clientHeight || 300;
   const fs = h*st.size/100;
+  // 완성 영상과 똑같이 보이도록, 검은 여백을 뺀 실제 영상 너비 기준으로 줄바꿈
+  const vw = video.videoWidth ? Math.min(video.clientWidth, h*video.videoWidth/video.videoHeight) : video.clientWidth;
+  ov.style.maxWidth = (vw*0.88 + (st.box?fs*0.8:0))+'px';
   ov.style.fontSize = fs+'px';
   ov.style.color = st.color;
-  ov.style.webkitTextStroke = (st.stroke*fs/60)+'px #000';
+  ov.style.webkitTextStroke = (st.stroke*fs/30)+'px #000';
   ov.style.background = st.box ? 'rgba(0,0,0,.6)' : 'transparent';
   ov.style.padding = st.box ? '.1em .4em' : '0';
-  ov.style.left = ov.style.right = '6%';
   ov.style.top = ov.style.bottom = 'auto';
   if(st.pos==='bottom'){ ov.style.bottom = '8%'; }
   else if(st.pos==='top'){ ov.style.top = '8%'; }
-  else { ov.style.top = '50%'; ov.style.transform='translateY(-50%)'; }
-  if(st.pos!=='middle') ov.style.transform='none';
+  else { ov.style.top = '50%'; }
+  ov.style.transform = st.pos==='middle' ? 'translate(-50%,-50%)' : 'translateX(-50%)';
   const c = video.style.display==='none' ? null : activeCue(video.currentTime);
   ov.textContent = c ? c.text : '';
   ov.style.display = c ? 'block' : 'none';
@@ -228,7 +229,7 @@ function renderList(){
     const sync = ()=>{ inS.value=fmt(c.start); inE.value=fmt(c.end); inD.value=(c.end-c.start).toFixed(2); };
 
     inS.onchange = ()=>{ const v=parseTime(inS.value); if(!isNaN(v)){ const d=c.end-c.start; c.start=v; c.end=v+d; } sync(); };
-    inE.onchange = ()=>{ const v=parseTime(inE.value); if(!isNaN(v)) c.end=v; sync(); };
+    inE.onchange = ()=>{ const v=parseTime(inE.value); if(v>c.start) c.end=v; sync(); };
     inD.onchange = ()=>{ const v=parseFloat(inD.value); if(v>0) c.end=c.start+v; sync(); };
 
     const mk = (label,fn,cls='sm')=>{ const b=document.createElement('button'); b.className=cls; b.textContent=label; b.onclick=fn; return b; };
@@ -314,9 +315,9 @@ async function decodeAudio(file){
   catch(e){ ctx.close(); throw new Error('이 파일의 소리를 읽지 못했어요. mp4/webm/mp3/wav 같은 일반 형식으로 바꿔서 다시 시도해 주세요.'); }
   let data;
   if(ab.numberOfChannels > 1){
-    const a = ab.getChannelData(0), b = ab.getChannelData(1);
-    data = new Float32Array(a.length);
-    for(let i=0;i<a.length;i++) data[i] = (a[i]+b[i])/2;
+    // 모든 채널을 섞음 (5.1채널 영상은 대사가 3번째 채널에 있어서 앞의 2개만 쓰면 빠져요)
+    const n = ab.numberOfChannels; data = new Float32Array(ab.length);
+    for(let k=0;k<n;k++){ const ch = ab.getChannelData(k); for(let i=0;i<data.length;i++) data[i] += ch[i]/n; }
   } else data = ab.getChannelData(0);
   ctx.close();
   return data;
@@ -380,7 +381,7 @@ $('btnAi').onclick = async ()=>{
       rec = await loadAsr($('aiModel').value, true);
       res = await rec(audio, opt);
     }
-    const dur = video.duration || audio.length/16000;
+    const dur = audio.length/16000;
     const raw = [];
     for(const ch of (res.chunks||[])){
       const text = (ch.text||'').trim(); if(!text) continue;
@@ -449,8 +450,9 @@ $('btnBurn').onclick = async ()=>{
   try{
     const v = document.createElement('video');
     v.src = videoURL; v.playsInline = true; v.preload = 'auto';
-    await new Promise((res,rej)=>{ v.onloadedmetadata = res; v.onerror = rej; });
-    const W = v.videoWidth, H = v.videoHeight;
+    await new Promise((res,rej)=>{ v.onloadedmetadata = res; v.onerror = ()=>rej(new Error('이 브라우저가 열 수 없는 영상이에요. mp4로 바꿔서 다시 시도해 주세요.')); });
+    if(!v.videoWidth) throw new Error('영상 화면이 없는 소리 파일이에요. SRT로 저장해 주세요.');
+    const W = v.videoWidth - v.videoWidth%2, H = v.videoHeight - v.videoHeight%2; // mp4는 짝수 크기만 됨
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
     const ctx = cv.getContext('2d');
     const ac = new (window.AudioContext||window.webkitAudioContext)();

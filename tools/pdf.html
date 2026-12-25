@@ -33,21 +33,42 @@
 <script>
 const $=id=>document.getElementById(id);
 const need=()=>{if(typeof PDFLib==='undefined'){$('msg').textContent='PDF 라이브러리를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.';return false}$('msg').textContent='';return true};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function result(bytes,name){
   const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
   $('out').hidden=false;setTimeout(()=>KShare.addTo($('out').querySelector('a.btn'),new Blob([bytes],{type:'application/pdf'}),name),0);
-  $('out').innerHTML=`<div class="item" style="border:0"><span>${name} · ${(bytes.length/1024).toFixed(0)}KB</span><a class="btn primary" href="${url}" download="${name}">${I('download')} 다운로드</a></div>`;
+  $('out').innerHTML=`<div class="item" style="border:0"><span>${esc(name)} · ${(bytes.length/1024).toFixed(0)}KB</span><a class="btn primary" href="${url}" download="${esc(name)}">${I('download')} 다운로드</a></div>`;
 }
-const toPng=f=>new Promise((res,rej)=>{const i=new Image();i.onload=()=>{const c=document.createElement('canvas');c.width=i.naturalWidth;c.height=i.naturalHeight;c.getContext('2d').drawImage(i,0,0);c.toBlob(b=>b.arrayBuffer().then(res),'image/png')};i.onerror=rej;i.src=URL.createObjectURL(f)});
+// 휴대폰 사진의 회전 정보(EXIF). PDF는 이걸 무시해서 사진이 눕기 때문에 직접 확인해요
+function jpegTurned(buf){
+  const v=new DataView(buf);let p=2;
+  while(p+4<v.byteLength){
+    const mk=v.getUint16(p),len=v.getUint16(p+2);
+    if(mk===0xFFE1&&p+18<v.byteLength&&v.getUint32(p+4)===0x45786966){
+      const t=p+10,le=v.getUint16(t)===0x4949,d=t+v.getUint32(t+4,le);if(d+2>v.byteLength)return false;
+      for(let i=0,n=v.getUint16(d,le);i<n&&d+14+i*12<=v.byteLength;i++)if(v.getUint16(d+2+i*12,le)===0x0112)return v.getUint16(d+10+i*12,le)>1;
+      return false;
+    }
+    if((mk&0xFF00)!==0xFF00||mk===0xFFDA)return false;
+    p+=2+len;
+  }
+  return false;
+}
+async function embed(doc,f){
+  const buf=await f.arrayBuffer(),b=new Uint8Array(buf);
+  try{
+    if(b[0]===0xFF&&b[1]===0xD8)return jpegTurned(buf)?await doc.embedJpg(await redraw(f,'image/jpeg')):await doc.embedJpg(buf);
+    if(b[0]===0x89&&b[1]===0x50)return await doc.embedPng(buf);
+  }catch(e){}
+  return doc.embedPng(await redraw(f,'image/png'));
+}
+const redraw=(f,type)=>new Promise((res,rej)=>{const i=new Image();i.onload=()=>{const c=document.createElement('canvas');c.width=i.naturalWidth;c.height=i.naturalHeight;c.getContext('2d').drawImage(i,0,0);c.toBlob(b=>b?b.arrayBuffer().then(res,rej):rej(new Error('이미지가 너무 커요: '+f.name)),type,.92)};i.onerror=()=>rej(new Error('이미지를 열 수 없어요: '+f.name));i.src=URL.createObjectURL(f)});
 $('b1').onclick=async()=>{
   if(!need())return;const fs=[...$('imgs').files];if(!fs.length){$('msg').textContent='이미지를 선택해 주세요.';return}
   try{
     const doc=await PDFLib.PDFDocument.create();
     for(const f of fs){
-      let img;
-      if(f.type==='image/jpeg')img=await doc.embedJpg(await f.arrayBuffer());
-      else if(f.type==='image/png')img=await doc.embedPng(await f.arrayBuffer());
-      else img=await doc.embedPng(await toPng(f));
+      const img=await embed(doc,f);
       const p=doc.addPage([img.width,img.height]);p.drawImage(img,{x:0,y:0,width:img.width,height:img.height});
     }
     result(await doc.save(),'images.pdf');
@@ -67,7 +88,7 @@ $('b3').onclick=async()=>{
     const src=await PDFLib.PDFDocument.load(await f.arrayBuffer()),n=src.getPageCount(),idx=[];
     for(const part of $('range').value.split(',')){
       const m=part.trim().match(/^(\d+)(?:-(\d+))?$/);if(!m)continue;
-      const a=+m[1],b=+(m[2]||m[1]);for(let i=Math.min(a,b);i<=Math.max(a,b);i++)if(i>=1&&i<=n)idx.push(i-1);
+      const a=+m[1],b=+(m[2]||m[1]);for(let i=Math.max(1,Math.min(a,b));i<=Math.min(n,Math.max(a,b));i++)idx.push(i-1);
     }
     if(!idx.length){$('msg').textContent=`페이지 범위를 확인해 주세요. (전체 ${n}쪽)`;return}
     const out=await PDFLib.PDFDocument.create();(await out.copyPages(src,idx)).forEach(p=>out.addPage(p));

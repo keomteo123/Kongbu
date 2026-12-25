@@ -24,9 +24,10 @@ $('drop').onclick=()=>$('file').click();
 $('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('over')};
 $('drop').ondragleave=()=>$('drop').classList.remove('over');
 $('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('over');set([...e.dataTransfer.files])};
-$('file').onchange=e=>set([...e.target.files]);
+$('file').onchange=e=>{const f=[...e.target.files];e.target.value='';if(f.length)set(f)};
 $('q').oninput=()=>$('qv').textContent=$('q').value;
 function set(f){files=f.filter(x=>x.type.startsWith('image/')||/\.rbxm$/i.test(x.name));$('drop').textContent=files.length?`${files.length}개 파일 선택됨`:'이미지 또는 RBXM 파일을 선택해 주세요';$('go').disabled=!files.length}
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const load=f=>new Promise((res,rej)=>{const i=new Image(),url=URL.createObjectURL(f);i.onload=()=>{URL.revokeObjectURL(url);res(i)};i.onerror=()=>{URL.revokeObjectURL(url);rej(new Error('이미지를 열 수 없어요.'))};i.src=url});
 function imageType(bytes){
   if(bytes.length>=8&&bytes[0]===137&&bytes[1]===80&&bytes[2]===78&&bytes[3]===71&&bytes[4]===13&&bytes[5]===10&&bytes[6]===26&&bytes[7]===10)return['image/png','png'];
@@ -49,9 +50,12 @@ async function extractRbxmImages(file){
   return found;
 }
 $('go').onclick=async()=>{
+  $('go').disabled=true;try{await convert()}finally{$('go').disabled=!files.length}
+};
+async function convert(){
   const type=$('fmt').value,ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[type];
   const mw=parseInt($('w').value)||0,q=$('q').value/100;
-  $('out').hidden=false;$('out').innerHTML='';$('msg').textContent='';
+  $('out').hidden=false;$('out').innerHTML='';$('msg').textContent='변환 중...';let webpNo=false;
   const inputs=[];
   for(const f of files){
     if(!/\.rbxm$/i.test(f.name)){inputs.push(f);continue}
@@ -76,11 +80,14 @@ $('go').onclick=async()=>{
       if(type==='image/jpeg'){x.fillStyle='#fff';x.fillRect(0,0,w,h)}
       x.drawImage(img,0,0,w,h);
       const blob=await new Promise(r=>c.toBlob(r,type,q));
-      const url=URL.createObjectURL(blob),name=f.name.replace(/\.[^.]+$/,'')+'.'+ext;
+      if(!blob)throw new Error('empty');
+      const real=blob.type===type?ext:'png';if(real!==ext)webpNo=true; // 사파리는 WebP 저장을 못 해서 PNG로 나와요
+      const url=URL.createObjectURL(blob),name=f.name.replace(/\.[^.]+$/,'')+'.'+real;
       const d=document.createElement('div');d.className='item';
-      d.innerHTML=`<span>${name}<br><small style="color:var(--sub)">${(f.size/1024).toFixed(0)}KB → ${(blob.size/1024).toFixed(0)}KB · ${w}×${h}</small></span><a class="btn primary" href="${url}" download="${name}">${I('download')}</a>`;
+      d.innerHTML=`<span>${esc(name)}<br><small style="color:var(--sub)">${(f.size/1024).toFixed(0)}KB → ${(blob.size/1024).toFixed(0)}KB · ${w}×${h}</small></span><a class="btn primary" href="${url}" download="${esc(name)}">${I('download')}</a>`;
       $('out').appendChild(d);KShare.addTo(d.querySelector('a.btn'),blob,name);
     }catch(e){const d=document.createElement('div');d.className='item';d.textContent=f.name+' : 열 수 없는 형식이에요';$('out').appendChild(d)}
   }
-};
+  $('msg').textContent=webpNo?'이 브라우저는 WebP 저장을 지원하지 않아서 PNG로 저장했어요.':'';
+}
 </script></body></html>

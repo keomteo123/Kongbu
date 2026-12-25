@@ -57,10 +57,23 @@ function add(){const n={id:Date.now().toString(36),text:'',t:Date.now()};notes.p
 $('new').onclick=add;
 $('list').onclick=e=>{const d=e.target.closest('.n');if(d)open(d.dataset.id)};
 $('ed').addEventListener('input',()=>{
-  const n=notes.find(x=>x.id===sel);if(!n)return;n.text=$('ed').value;n.t=Date.now();
-  $('info').textContent='저장 중...';clearTimeout(timer);timer=setTimeout(()=>{persist();stat();render()},300);
+  let n=notes.find(x=>x.id===sel);if(!n){n={id:Date.now().toString(36),text:'',t:0};notes.push(n);sel=n.id}n.text=$('ed').value;n.t=Date.now();
+  $('info').textContent='저장 중...';clearTimeout(timer);timer=setTimeout(()=>{timer=null;persist();stat();render()},300);
 });
 $('q').oninput=render;
+// 입력 직후 창을 닫아도 마지막 글자까지 저장
+const flush=()=>{if(timer){clearTimeout(timer);timer=null;persist();stat();render()}};
+window.addEventListener('pagehide',flush);document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()});
+// 다른 탭에서 바꾼 내용을 바로 반영 (안 하면 이 탭이 저장할 때 다른 탭의 내용을 덮어써서 지워져요)
+window.addEventListener('storage',e=>{
+  if(e.key!==KEY)return;let v;try{v=JSON.parse(e.newValue||'[]')}catch(_){return}if(!Array.isArray(v))return;
+  const mine=timer?notes.find(x=>x.id===sel):null;notes=v;
+  if(mine){const i=notes.findIndex(x=>x.id===mine.id);if(i<0)notes.push(mine);else notes[i]=mine}
+  const n=notes.find(x=>x.id===sel);
+  if(n){if($('ed').value!==n.text)$('ed').value=n.text;stat();render()}
+  else if(notes.length)open(notes.slice().sort((a,b)=>b.t-a.t)[0].id);
+  else{sel=null;$('ed').value='';stat();render()}
+});
 $('del').onclick=()=>{
   const n=notes.find(x=>x.id===sel);if(!n)return;
   if(n.text.trim()&&!confirm('이 메모를 삭제할까요?'))return;

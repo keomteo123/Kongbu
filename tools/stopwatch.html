@@ -53,19 +53,25 @@ function drawLaps(){
 const TZ=[['Asia/Seoul','서울'],['Asia/Tokyo','도쿄'],['Asia/Shanghai','베이징·상하이'],['Asia/Taipei','타이베이'],['Asia/Hong_Kong','홍콩'],['Asia/Singapore','싱가포르'],['Asia/Bangkok','방콕'],['Asia/Ho_Chi_Minh','호치민'],['Asia/Kolkata','뭄바이·델리'],['Asia/Dubai','두바이'],['Europe/Moscow','모스크바'],['Europe/Istanbul','이스탄불'],['Europe/Paris','파리·베를린'],['Europe/London','런던'],['UTC','UTC'],['America/Sao_Paulo','상파울루'],['America/New_York','뉴욕'],['America/Chicago','시카고'],['America/Denver','덴버'],['America/Los_Angeles','로스앤젤레스'],['America/Anchorage','앵커리지'],['Pacific/Honolulu','호놀룰루'],['Australia/Sydney','시드니'],['Pacific/Auckland','오클랜드']];
 TZ.forEach(([z,n])=>$('tzsel').add(new Option(n+'  ('+z+')',z)));
 let list=['Asia/Seoul','America/New_York','Europe/London','Asia/Tokyo'];
-try{const s=JSON.parse(localStorage.getItem('kongbu.clocks')||'null');if(Array.isArray(s)&&s.length)list=s.filter(z=>TZ.some(t=>t[0]===z))}catch(e){}
+try{const s=JSON.parse(localStorage.getItem('kongbu.clocks')||'null');if(Array.isArray(s))list=s.filter(z=>TZ.some(t=>t[0]===z))}catch(e){}
 const save=()=>{try{localStorage.setItem('kongbu.clocks',JSON.stringify(list))}catch(e){}};
 function off(tz,d){const f=new Intl.DateTimeFormat('en-US',{timeZone:tz,hourCycle:'h23',year:'numeric',month:'numeric',day:'numeric',hour:'numeric',minute:'numeric',second:'numeric'});const o={};f.formatToParts(d).forEach(p=>o[p.type]=+p.value);return (Date.UTC(o.year,o.month-1,o.day,o.hour,o.minute,o.second)-Math.floor(d.getTime()/1000)*1000)/60000}
-function clocks(){
-  const d=new Date(),loc=-d.getTimezoneOffset();
-  $('clocks').innerHTML=list.map(z=>{
-    const nm=(TZ.find(t=>t[0]===z)||[0,z])[1],diff=(off(z,d)-loc)/60;
+function info(z,d){
+    const loc=-d.getTimezoneOffset(),diff=(off(z,d)-loc)/60;
     const time=d.toLocaleTimeString('ko-KR',{timeZone:z,hourCycle:'h23'}),date=d.toLocaleDateString('ko-KR',{timeZone:z,month:'long',day:'numeric',weekday:'short'});
     const rel=diff===0?'내 시간과 같아요':'내 시간보다 '+(diff>0?'+':'')+(Number.isInteger(diff)?diff:diff.toFixed(1))+'시간';
-    return `<div class="clock"><div><b>${nm}</b><br><small>${date} · ${rel}</small></div><div style="display:flex;align-items:center;gap:6px"><span class="t">${time}</span><button class="x" data-z="${z}" title="삭제"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>`;
+    return {time,sub:date+' · '+rel};
+}
+function clocks(){
+  const d=new Date();
+  $('clocks').innerHTML=list.map(z=>{
+    const nm=(TZ.find(t=>t[0]===z)||[0,z])[1],{time,sub}=info(z,d);
+    return `<div class="clock"><div><b>${nm}</b><br><small>${sub}</small></div><div style="display:flex;align-items:center;gap:6px"><span class="t">${time}</span><button class="x" data-z="${z}" title="삭제"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>`;
   }).join('')||'<p class="note">도시를 추가해 보세요.</p>';
 }
 $('clocks').onclick=e=>{const b=e.target.closest('button[data-z]');if(b){list=list.filter(z=>z!==b.dataset.z);save();clocks()}};
 $('tzadd').onclick=()=>{const z=$('tzsel').value;if(!list.includes(z)){list.push(z);save();clocks()}};
-clocks();setInterval(clocks,1000);
+// 매초 글자만 바꿈 (버튼까지 새로 그리면 누르는 순간 버튼이 사라져서 클릭이 씹혀요)
+function upd(){const d=new Date();[...$('clocks').querySelectorAll('.clock')].forEach((el,i)=>{const {time,sub}=info(list[i],d);el.querySelector('.t').textContent=time;el.querySelector('small').textContent=sub})}
+clocks();setInterval(upd,1000);
 </script></body></html>

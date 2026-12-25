@@ -18,12 +18,13 @@
 <script>
 const $=id=>document.getElementById(id);
 const c=$('c'),x=c.getContext('2d',{willReadFrequently:true});
+let ready=false;
 const hex=(r,g,b)=>'#'+[r,g,b].map(v=>v.toString(16).padStart(2,'0')).join('');
 async function copy(h){$('hex').value=h;$('pick').value=h;try{await navigator.clipboard.writeText(h);$('msg').className='msg ok';$('msg').textContent=h+' 복사됨'}catch(e){$('msg').textContent=h}}
 $('file').onchange=e=>{
   const f=e.target.files[0];if(!f)return;
   const i=new Image();i.onload=()=>{
-    const s=Math.min(1,700/i.naturalWidth);c.width=Math.round(i.naturalWidth*s);c.height=Math.round(i.naturalHeight*s);
+    ready=true;$('msg').textContent='';const s=Math.min(1,700/i.naturalWidth);c.width=Math.round(i.naturalWidth*s);c.height=Math.round(i.naturalHeight*s);
     x.drawImage(i,0,0,c.width,c.height);palette();
   };i.onerror=()=>{$('msg').textContent='이미지를 열 수 없어요.'};i.src=URL.createObjectURL(f);
 };
@@ -44,7 +45,8 @@ function palette(){
   picked.forEach(col=>{const h=hex(...col),s=document.createElement('div');s.className='swatch';s.innerHTML=`<i style="background:${h}"></i>${h}`;s.onclick=()=>copy(h);$('pal').appendChild(s)});
 }
 c.onclick=e=>{
+  if(!ready)return;
   const r=c.getBoundingClientRect(),px=Math.floor((e.clientX-r.left)*c.width/r.width),py=Math.floor((e.clientY-r.top)*c.height/r.height);
-  const d=x.getImageData(px,py,1,1).data;copy(hex(d[0],d[1],d[2]));
+  const d=x.getImageData(px,py,1,1).data;if(!d[3]){$('msg').className='msg';$('msg').textContent='투명한 부분이라 색이 없어요.';return}copy(hex(d[0],d[1],d[2]));
 };
 </script></body></html>
